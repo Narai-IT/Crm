@@ -14,7 +14,7 @@ try {
     const kind = b === 'kiosk' ? 'kiosk' : 'pos';
     const id = kind.toUpperCase() + '-' + a + '-' + crypto.randomBytes(2).toString('hex').toUpperCase();
     const key = 'crm_' + crypto.randomBytes(24).toString('base64url');
-    await q('INSERT INTO pos_terminals (id, branch_id, kind, api_key_hash) VALUES ($1,$2,$3,$4)', [id, a, kind, sha256(key)]);
+    await q("INSERT INTO pos_terminals (id, branch_id, kind, api_key_hash, created_at, created_by, key_tail) VALUES ($1,$2,$3,$4,now(),'cli',$5)", [id, a, kind, sha256(key), key.slice(-4)]);
     console.log('เครื่อง ' + id + '\nAPI key (เก็บไว้ในเครื่อง POS ระบบจะไม่แสดงอีก): ' + key);
   } else if (cmd === 'password') {
     if (!a || !b || b.length < 8) throw new Error('ใช้: password <staffId> <รหัสผ่านอย่างน้อย 8 ตัว>');
