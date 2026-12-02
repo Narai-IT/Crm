@@ -7,6 +7,12 @@ import * as core from '../services/core.js';
 import { COUPON_SQL, couponView } from './liff.js';
 
 export default function (r) {
+  // กุญแจนี้เป็นของสาขาไหน · หลังบ้าน POS ใช้ตรวจก่อนบันทึกกุญแจ (กันวางกุญแจผิดสาขา)
+  r.post('/api/pos/whoami', async (req) => {
+    const t = await posTerminal(req);
+    const br = await one('SELECT id, name, brand_id, is_active, earn_enabled FROM branches WHERE id = $1', [t.branchId]);
+    return { terminalId: t.terminalId, kind: t.kind, branchId: br.id, branchName: br.name, brandId: br.brand_id, active: br.is_active, earnEnabled: br.earn_enabled };
+  });
   // ระบุสมาชิกจาก QR บัตรสมาชิก (หมุนทุก 60 วิ) / QR คูปอง (CQ. เปลี่ยนทุก 30 วิ ใช้ได้ครั้งเดียว) / เลขสมาชิก / เบอร์โทร
   // สแกนคูปอง = ได้ทั้งสมาชิก (สะสมแต้ม) และคูปองที่จะใช้กับบิลนี้ (scannedCoupon + scanProof ใช้จองคูปองที่หน้าพนักงาน)
   // QR คูปองแบบเก่า (CP.HL-7JCQ / รหัสคูปอง) ไม่รับแล้ว เพราะแคปหน้าจอไปใช้ได้

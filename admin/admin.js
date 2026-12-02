@@ -785,10 +785,11 @@
 
   function branchesView() {
     const list = (S.data.branches || []).filter((x) => x.brand_id === S.brand);
-    return '<div class="card"><div class="hd"><h2>สาขา ' + esc(brand().name) + '</h2><button class="btn" data-a="editBranch">+ เพิ่มสาขา</button></div><div class="wrap"><table class="tbl"><thead><tr><th>รหัส</th><th>สาขา</th><th>โทร</th><th>เวลาเปิด</th><th>POS</th><th>สะสมแต้ม</th><th>สถานะ</th><th></th></tr></thead><tbody>' +
+    return '<div class="card"><div class="hd"><h2>สาขา ' + esc(brand().name) + '</h2><button class="btn" data-a="editBranch">+ เพิ่มสาขา</button></div><div class="wrap"><table class="tbl"><thead><tr><th>รหัส</th><th>สาขา</th><th>โทร</th><th>เวลาเปิด</th><th>POS</th><th>กุญแจ POS</th><th>สะสมแต้ม</th><th>สถานะ</th><th></th></tr></thead><tbody>' +
       list.map((b) => '<tr class="' + (b.is_active ? '' : 'off') + '"><td>' + esc(b.id) + '</td><td>' + esc(b.name) + '</td><td>' + esc(b.phone || '-') + '</td><td>' + esc(String(b.open_time || '').slice(0, 5)) + ' - ' + esc(String(b.close_time || '').slice(0, 5)) + '</td><td>' + (b.pos_mode === 'manual' ? 'กรอกเอง' : b.pos_last_seen ? 'ล่าสุด ' + date(b.pos_last_seen) : '<span class="pill off">ยังไม่เชื่อม</span>') + '</td>' +
+        '<td>' + (b.pos_keys ? fmt(b.pos_keys) + ' เครื่อง' : '<span class="pill off">ยังไม่มี</span>') + '</td>' +
         '<td>' + (b.earn_enabled ? '<span class="pill">เปิด</span>' : '<span class="pill off">ปิด</span>') + '</td><td>' + (b.is_active ? '<span class="pill">เปิดอยู่</span>' : '<span class="pill off">ปิดสาขา</span>') + '</td>' +
-        '<td class="r" style="white-space:nowrap"><button class="btn ghost sm" data-a="toggleEarn" data-v="' + esc(b.id) + '">' + (b.earn_enabled ? 'ปิดสะสมแต้ม' : 'เปิดสะสมแต้ม') + '</button> <button class="btn ghost sm" data-a="editBranch" data-v="' + esc(b.id) + '">แก้ไข</button></td></tr>').join('') +
+        '<td class="r" style="white-space:nowrap"><button class="btn ghost sm" data-a="toggleEarn" data-v="' + esc(b.id) + '">' + (b.earn_enabled ? 'ปิดสะสมแต้ม' : 'เปิดสะสมแต้ม') + '</button> <button class="btn ghost sm" data-a="posKeys" data-v="' + esc(b.id) + '">🔑 กุญแจ POS</button> <button class="btn ghost sm" data-a="editBranch" data-v="' + esc(b.id) + '">แก้ไข</button></td></tr>').join('') +
       '</tbody></table></div><small class="muted">ลบสาขาได้เฉพาะสาขาที่ยังไม่มีบิลหรือสมาชิก ถ้ามีประวัติแล้วให้ "ปิดสาขา" (ลูกค้าจะไม่เห็นในหน้าสมัคร แต่ข้อมูลเก่ายังอยู่ครบ)</small></div>';
   }
   function branchForm(id) {
@@ -813,6 +814,19 @@
     if (!sc.length) return '-';
     if (sc.some((c) => c.type === 'group')) return 'ทุกแบรนด์';
     return sc.map((c) => (c.type === 'brand' ? brandName(c.id) : branchLabel(c.id)) + (c.limit ? ' (อนุมัติได้ ' + fmt(c.limit) + ' แต้ม)' : '')).join(', ');
+  }
+  // กุญแจ POS: ออกใหม่ (แสดงครั้งเดียว) · รายการเครื่องที่ใช้กุญแจของสาขา · ยกเลิก
+  function posKeysPanel(e) {
+    const k = e.newKey;
+    return (k ? '<p class="muted" style="margin:0">ออกกุญแจใหม่แล้ว คัดลอกไปวางที่ หลังบ้าน POS › สาขา › เชื่อมระบบสมาชิก (แถว ' + esc(e.id) + ')</p>' +
+        '<div class="keybox"><code id="pos-key">' + esc(k) + '</code><button type="button" class="btn" data-a="copyPosKey">📋 คัดลอก</button></div>' +
+        '<div class="keywarn">⚠️ กุญแจนี้แสดง <b>ครั้งเดียว</b> ปิดหน้าต่างแล้วดูอีกไม่ได้ (ทำหายก็ออกใหม่ได้)<br>ห้ามส่งในแชท/LINE · ใครได้กุญแจไปจะส่งบิลในนามสาขานี้ได้</div>'
+      : '<p class="muted" style="margin:0">เครื่อง POS ใช้กุญแจนี้ส่งบิล/ค้นสมาชิกในนามสาขา ' + esc(e.id) + ' · ระบบเก็บแค่รหัสตรวจสอบ จึงดูกุญแจเดิมซ้ำไม่ได้ ถ้าทำหายให้ออกใหม่</p>') +
+      (e.list.length ? '<div class="wrap"><table class="tbl"><thead><tr><th>เครื่องที่ใช้กุญแจของสาขานี้</th><th>กุญแจ</th><th>ออกเมื่อ</th><th>ใช้ล่าสุด</th><th></th></tr></thead><tbody>' +
+        e.list.map((t) => '<tr><td>' + esc(t.id) + (k && t.id === e.newId ? ' <span class="pill warn">ใหม่</span>' : '') + '</td><td>' + (t.key_tail ? '••••' + esc(t.key_tail) : '-') + '</td><td>' + (t.created_at ? dt(t.created_at) : '-') + '</td><td>' + (t.last_seen_at ? dt(t.last_seen_at) : '—') + '</td>' +
+          '<td class="r"><button type="button" class="btn danger sm" data-a="revokePosKey" data-v="' + esc(t.id) + '">ยกเลิกกุญแจ</button></td></tr>').join('') + '</tbody></table></div>'
+        : '<p class="muted">สาขานี้ยังไม่มีกุญแจ POS</p>') +
+      errHtml() + '<div class="actions">' + (k ? '' : '<button type="button" class="btn" data-a="issuePosKey">🔑 ออกกุญแจใหม่</button>') + '<button type="button" class="btn ghost" data-a="close"' + (k ? ' style="margin-left:auto"' : '') + '>ปิด</button></div>';
   }
   function branchLabel(id) { for (const b of S.allBrands) { const x = b.branches.find((y) => y.id === id); if (x) return x.name; } return id; }
   function staffView() {
@@ -907,11 +921,12 @@
     if (e.kind === 'coupon') { title = e.id ? 'แก้ไขคูปอง' : 'สร้างคูปอง · ' + brand().name; body = couponForm(e.id); }
     if (e.kind === 'staff') { title = e.id ? 'แก้ไขผู้ใช้ ' + e.id : 'เพิ่มผู้ใช้'; body = staffForm(e.id); }
     if (e.kind === 'branch') { title = e.id ? 'แก้ไขสาขา ' + e.id : 'เพิ่มสาขา · ' + brand().name; body = branchForm(e.id); }
+    if (e.kind === 'poskeys') { title = '🔑 กุญแจ POS · ' + e.id + ' ' + branchLabel(e.id); body = posKeysPanel(e); }
     if (e.kind === 'staffpw') { title = 'ตั้งรหัสผ่านใหม่ให้ ' + e.id; body = staffPwForm(e.id); }
     if (e.kind === 'newMember') { title = 'เพิ่มสมาชิก · ' + brand().name; body = addMemberForm(); }
     if (e.kind === 'tags') { title = 'จัดการแท็กสมาชิก · ' + brand().name; body = tagManager(); }
     if (e.kind === 'vouchers') { title = 'Voucher กระดาษ · ' + e.data.template.title; body = voucherPanel(e); }
-    return '<div class="scrim" data-a="close"></div><div class="dialog' + (e.kind === 'coupon' || e.kind === 'reward' || e.kind === 'tags' || e.kind === 'vouchers' ? ' wide' : '') + '" role="dialog" aria-modal="true" aria-label="' + esc(title) + '"><h2>' + esc(title) + '</h2>' + body + '</div>';
+    return '<div class="scrim" data-a="close"></div><div class="dialog' + (e.kind === 'coupon' || e.kind === 'reward' || e.kind === 'tags' || e.kind === 'vouchers' || e.kind === 'poskeys' ? ' wide' : '') + '" role="dialog" aria-modal="true" aria-label="' + esc(title) + '"><h2>' + esc(title) + '</h2>' + body + '</div>';
   }
 
   /* ---------- การกด ---------- */
@@ -966,6 +981,31 @@
     },
     dropRewardImage: () => { S.edit.imageId = null; S.edit.imageUrl = null; rerenderRewardImage(); },
     editBranch: (v) => { S.edit = { kind: 'branch', id: v || null }; S.err = ''; render(); },
+    posKeys: async (v) => {
+      const list = await api('GET', '/api/admin/branches/' + encodeURIComponent(v) + '/pos-keys');
+      S.edit = { kind: 'poskeys', id: v, list, newKey: '', newId: '' }; S.err = ''; render();
+    },
+    issuePosKey: async () => {
+      const e = S.edit; if (!e || e.kind !== 'poskeys') return;
+      if (e.list.length && !confirm('สาขา ' + e.id + ' มีกุญแจอยู่แล้ว ' + e.list.length + ' อัน · ออกกุญแจเพิ่มอีกอันไหม?\n(กุญแจเดิมยังใช้ได้ ถ้าจะเลิกใช้ให้กด "ยกเลิกกุญแจ")')) return;
+      const r = await api('POST', '/api/admin/branches/' + encodeURIComponent(e.id) + '/pos-keys', {});
+      e.newKey = r.key; e.newId = r.terminal.id; e.list = [r.terminal].concat(e.list); S.err = ''; render();
+      const b = (S.data.branches || []).find((x) => x.id === e.id); if (b) b.pos_keys = e.list.length;
+    },
+    copyPosKey: async () => {
+      const k = S.edit && S.edit.newKey; if (!k) return;
+      try { await navigator.clipboard.writeText(k); toast('คัดลอกกุญแจแล้ว'); } catch (err) {
+        const el = document.getElementById('pos-key'); const rg = document.createRange(); rg.selectNodeContents(el); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(rg); toast('เลือกกุญแจไว้แล้ว กด Ctrl+C');
+      }
+    },
+    revokePosKey: async (v) => {
+      const e = S.edit; if (!e || e.kind !== 'poskeys') return;
+      if (!confirm('ยกเลิกกุญแจ ' + v + '?\n\nเครื่อง POS ที่ใช้กุญแจนี้จะค้นสมาชิก/ส่งบิลให้แต้มไม่ได้ทันที จนกว่าจะวางกุญแจใหม่')) return;
+      await api('DELETE', '/api/admin/branches/' + encodeURIComponent(e.id) + '/pos-keys/' + encodeURIComponent(v));
+      e.list = e.list.filter((t) => t.id !== v); if (e.newId === v) { e.newKey = ''; e.newId = ''; }
+      const b = (S.data.branches || []).find((x) => x.id === e.id); if (b) b.pos_keys = e.list.length;
+      toast('ยกเลิกกุญแจแล้ว'); render();
+    },
     delBranch: async (v) => {
       if (!confirm('ลบสาขา ' + v + ' ถาวร?')) return;
       await api('DELETE', '/api/admin/branches/' + encodeURIComponent(v)); S.edit = null; toast('ลบสาขาแล้ว'); await reloadBrands(); await load();

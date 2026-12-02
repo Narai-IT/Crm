@@ -2,7 +2,8 @@
 import { q, one, tx } from '../db.js';
 import { bad, notFound, conflict, HttpError } from '../http.js';
 import { staffUser, loadStaff, requirePage, requireBrand, scopeBrands, ROLE_PAGES, ROLE_NAMES, ROLE_SCOPE, ensureDefaultAdmin } from '../auth.js';
-import { checkPassword, hashPassword, signToken, maskPhone } from '../util.js';
+import crypto from 'node:crypto';
+import { checkPassword, hashPassword, signToken, maskPhone, sha256 } from '../util.js';
 import * as core from '../services/core.js';
 import { queueMessage } from '../services/line.js';
 import * as rm from '../services/richmenu.js';
@@ -834,7 +835,40 @@ export default function (r) {
 
   r.get('/api/admin/branches', async (req) => {
     const s = await staffUser(req);
-    return q('SELECT * FROM branches WHERE brand_id = ANY($1) ORDER BY id', [s.brands]);
+    return q('SELECT b.*, (SELECT count(*)::int FROM pos_terminals t WHERE t.branch_id = b.id) AS pos_keys FROM branches b WHERE b.brand_id = ANY($1) ORDER BY b.id', [s.brands]);
+  });
+  // กุญแจ POS ของสาขา: ดูรายการเครื่อง / ออกกุญแจใหม่ (แสดงครั้งเดียว เก็บแค่ sha256) / ยกเลิก
+  const posKeyBranch = async (req, id) => {
+    const s = await staffUser(req); requirePage(s, 'branches');
+    const br = await one('SELECT * FROM branches WHERE id = $1', [id]);
+    if (!br) throw notFound(); requireBrand(s, br.brand_id);
+    return { s, br };
+  };
+  const TERM_COLS = 'id, kind, created_at, created_by, key_tail, last_seen_at';
+  r.get('/api/admin/branches/:id/pos-keys', async (req, _b, _u, p) => {
+    await posKeyBranch(req, p.id);
+    return q('SELECT ' + TERM_COLS + ' FROM pos_terminals WHERE branch_id = $1 ORDER BY created_at DESC NULLS LAST, id', [p.id]);
+  });
+  r.post('/api/admin/branches/:id/pos-keys', async (req, b, _u, p) => {
+    const { s, br } = await posKeyBranch(req, p.id);
+    const kind = b && b.kind === 'kiosk' ? 'kiosk' : 'pos';
+    const id = kind.toUpperCase() + '-' + br.id + '-' + crypto.randomBytes(2).toString('hex').toUpperCase();
+    const key = 'crm_' + crypto.randomBytes(24).toString('base64url');
+    return tx(async (db) => {
+      const t = await db.one('INSERT INTO pos_terminals (id, branch_id, kind, api_key_hash, created_at, created_by, key_tail) VALUES ($1,$2,$3,$4,now(),$5,$6) RETURNING ' + TERM_COLS,
+        [id, br.id, kind, sha256(key), s.id, key.slice(-4)]);
+      await core.audit(db, actor(s), 'issue_pos_key', { type: 'branch', id: br.id }, br.name + ' · ' + id);
+      return { terminal: t, key };
+    });
+  });
+  r.del('/api/admin/branches/:id/pos-keys/:tid', async (req, _b, _u, p) => {
+    const { s, br } = await posKeyBranch(req, p.id);
+    return tx(async (db) => {
+      const t = await db.one('DELETE FROM pos_terminals WHERE id = $1 AND branch_id = $2 RETURNING ' + TERM_COLS, [p.tid, br.id]);
+      if (!t) throw notFound();
+      await core.audit(db, actor(s), 'revoke_pos_key', { type: 'branch', id: br.id }, br.name + ' · ' + t.id, t, null);
+      return { deleted: t.id };
+    });
   });
   r.post('/api/admin/branches', async (req, b) => {
     const s = await staffUser(req); requirePage(s, 'branches'); requireBrand(s, b.brand);

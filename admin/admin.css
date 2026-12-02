@@ -99,6 +99,9 @@ fieldset .check { min-height: 32px; }
 /* คูปอง */
 .thumb { width: 72px; height: 24px; object-fit: cover; border-radius: 4px; display: block; background: var(--as); }
 .thumb.badge { display: grid; place-items: center; color: var(--ai); font-weight: 600; font-size: 12px; }
+.keybox { display: flex; gap: 8px; align-items: stretch; }
+.keybox code { flex: 1; min-width: 0; background: var(--bg); border: 1px dashed var(--a); border-radius: 10px; padding: 10px 12px; font-size: 14px; word-break: break-all; user-select: all; }
+.keywarn { background: #FFF4E5; color: #8A4B00; border-radius: 10px; padding: 10px 12px; font-size: 13px; line-height: 1.6; }
 .dialog.wide { width: min(980px, calc(100vw - 32px)); }
 .coupon-ed { display: grid; grid-template-columns: 1fr 300px; gap: 20px; align-items: start; }
 .ed-form { display: flex; flex-direction: column; gap: 14px; min-width: 0; }

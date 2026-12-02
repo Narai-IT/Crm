@@ -1153,3 +1153,30 @@ t('Voucher: กระดาษ (พิมพ์/ยิงรหัส ไม่�
   // หลังบ้านเปลี่ยนประเภทหลังแจกแล้วไม่ได้
   assert.equal((await call('PATCH', '/api/admin/coupon-templates/' + v.data.id, { brand: 'humlai', kind: 'general', title: 'x', type: 'baht', value: 10, useDays: 127 }, adm)).data.error, 'kind_locked');
 });
+
+t('กุญแจ POS: ออกจากหลังบ้าน (แสดงครั้งเดียว) → whoami บอกสาขา → ยกเลิกแล้วใช้ไม่ได้ · เฉพาะผู้มีสิทธิ์หน้าสาขา', async () => {
+  const adm = { 'x-dev-staff': 'admin' };                    // ผู้ดูแลระบบ (S001 ถูกปิดใช้ในทดสอบก่อนหน้า)
+  const mkt = { 'x-dev-staff': 'S002' };
+  assert.equal((await call('POST', '/api/admin/branches/HL02/pos-keys', {}, mkt)).status, 403);
+  assert.equal((await call('POST', '/api/admin/branches/NOPE/pos-keys', {}, adm)).status, 404);
+  const issued = await call('POST', '/api/admin/branches/HL02/pos-keys', {}, adm);
+  assert.equal(issued.status, 200, JSON.stringify(issued.data));
+  const key = issued.data.key;
+  assert.match(key, /^crm_/);
+  assert.equal(issued.data.terminal.key_tail, key.slice(-4));
+  const list = await call('GET', '/api/admin/branches/HL02/pos-keys', undefined, adm);
+  assert.ok(list.data.some((x) => x.id === issued.data.terminal.id));
+  assert.ok(list.data.every((x) => !('api_key_hash' in x)));
+  const br = (await call('GET', '/api/admin/branches', undefined, adm)).data.find((b) => b.id === 'HL02');
+  assert.ok(br.pos_keys >= 1);
+  const who = await call('POST', '/api/pos/whoami', {}, { 'x-api-key': key });
+  assert.equal(who.status, 200, JSON.stringify(who.data));
+  assert.equal(who.data.branchId, 'HL02');
+  assert.equal(who.data.brandId, 'humlai');
+  assert.equal((await call('POST', '/api/pos/whoami', {}, { 'x-api-key': 'crm_wrong' })).status, 401);
+  assert.equal((await call('DELETE', '/api/admin/branches/HL01/pos-keys/' + issued.data.terminal.id, undefined, adm)).status, 404);
+  assert.equal((await call('DELETE', '/api/admin/branches/HL02/pos-keys/' + issued.data.terminal.id, undefined, adm)).status, 200);
+  assert.equal((await call('POST', '/api/pos/whoami', {}, { 'x-api-key': key })).status, 401);
+  const audit = await mods.db.one("SELECT count(*)::int AS n FROM audit_logs WHERE action IN ('issue_pos_key','revoke_pos_key') AND entity_id = 'HL02'");
+  assert.equal(audit.n, 2);
+});
