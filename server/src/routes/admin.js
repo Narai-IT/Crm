@@ -179,6 +179,27 @@ async function saveCode(db, t, f, oldCode) {
 const CATS = ['food', 'side', 'drink', 'discount'];
 const optInt = (v) => (v === '' || v === null || v === undefined ? null : Math.max(0, parseInt(v, 10) || 0));
 const endOfDay = (d, time = '23:59:59') => { const x = new Date(String(d).length <= 10 ? d + 'T' + time + '+07:00' : d); if (isNaN(x)) throw bad('date_invalid', 'วันที่ไม่ถูกต้อง'); return x; };
+// ช่วงเวลาของหน้าภาพรวม (ตามเวลาไทย · ปฏิทินจันทร์-อาทิตย์): today | yesterday | week | month | lastmonth | all | YYYY-MM-DD (วันที่เลือกเอง)
+// คืน from/to เป็น timestamptz ให้ SQL ใช้แบบ [from, to) และ out ให้หน้าเว็บแสดงช่วงที่ใช้จริง (วันแรก-วันสุดท้าย รวมทั้งสองวัน)
+function dashPeriod(p) {
+  const ymd = (ms) => new Date(ms).toISOString().slice(0, 10);
+  const shift = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+  const now = ymd(Date.now() + 7 * 36e5);                  // วันนี้ตามเวลาไทย
+  const first = now.slice(0, 8) + '01';                    // วันที่ 1 ของเดือนนี้
+  const tomorrow = shift(now, 1);
+  let from; let to;                                        // to = วันถัดจากวันสุดท้าย (ไม่รวม)
+  if (p === 'today') [from, to] = [now, tomorrow];
+  else if (p === 'yesterday') [from, to] = [shift(now, -1), now];
+  else if (p === 'week') [from, to] = [shift(now, -((new Date(now + 'T00:00:00Z').getUTCDay() + 6) % 7)), tomorrow];
+  else if (p === 'month') [from, to] = [first, tomorrow];
+  else if (p === 'lastmonth') {
+    const [y, m] = [Number(now.slice(0, 4)), Number(now.slice(5, 7))];
+    [from, to] = [new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 10), first];
+  } else if (p === 'all') return { from: null, to: null, out: { key: 'all', from: null, to: null } };
+  else if (/^\d{4}-\d{2}-\d{2}$/.test(p) && !isNaN(Date.parse(p + 'T00:00:00Z'))) [from, to] = [p, shift(p, 1)];
+  else throw bad('period_invalid', 'ช่วงเวลาไม่ถูกต้อง');
+  return { from: from + 'T00:00:00+07:00', to: to + 'T00:00:00+07:00', out: { key: p, from, to: shift(to, -1) } };
+}
 function rewardFields(b) {
   const name = String(b.name || '').trim(); const cost = parseInt(b.cost, 10);
   if (!name || !(cost > 0)) throw bad('reward_invalid', 'ใส่ชื่อรางวัลและแต้มที่ใช้');
@@ -357,23 +378,26 @@ export default function (r) {
   r.get('/api/admin/dashboard', async (req, _b, url) => {
     const s = await staffUser(req); requirePage(s, 'dash');
     const bs = scopeBrands(s, url.searchParams.get('brand'));
+    const per = dashPeriod(url.searchParams.get('period') || 'all');
+    // ยอดขาย/บิล/แต้มที่แจก-แลก/สมาชิกใหม่/ผู้ซื้อ นับเฉพาะในช่วงที่เลือก · สมาชิกทั้งหมด/แต้มคงค้างเป็นยอดปัจจุบันเสมอ
+    const inP = (c) => `($2::timestamptz IS NULL OR ${c} >= $2::timestamptz) AND ($3::timestamptz IS NULL OR ${c} < $3::timestamptz)`;
+    const pr = [bs, per.from, per.to];
     const k = await one(`
       WITH mem AS (SELECT DISTINCT member_id FROM point_ledger WHERE brand_id = ANY($1)),
-           paid AS (SELECT * FROM sales_transactions WHERE brand_id = ANY($1) AND status IN ('paid','partial_refund')),
-           buyers AS (SELECT member_id, count(*) n, max(paid_at) last FROM paid WHERE member_id IS NOT NULL GROUP BY member_id),
+           paid AS (SELECT * FROM sales_transactions WHERE brand_id = ANY($1) AND status IN ('paid','partial_refund') AND ${inP('paid_at')}),
+           buyers AS (SELECT member_id, count(*) n FROM paid WHERE member_id IS NOT NULL GROUP BY member_id),
            brandsper AS (SELECT member_id, count(DISTINCT brand_id) nb FROM sales_transactions WHERE member_id IS NOT NULL AND status <> 'void' GROUP BY member_id)
       SELECT (SELECT count(*) FROM mem)::int AS total,
-             (SELECT count(*) FROM members m JOIN mem ON mem.member_id = m.id WHERE m.created_at > now() - interval '30 days')::int AS new30,
-             (SELECT count(*) FROM buyers WHERE last > now() - interval '30 days')::int AS active30,
+             (SELECT count(*) FROM members m JOIN mem ON mem.member_id = m.id WHERE ${inP('m.created_at')})::int AS new_members,
              (SELECT count(*) FROM buyers)::int AS buyers,
              (SELECT count(*) FROM buyers WHERE n >= 2)::int AS repeaters,
              (SELECT count(*) FROM paid WHERE member_id IS NOT NULL)::int AS member_bills,
              (SELECT COALESCE(sum(total),0) FROM paid WHERE member_id IS NOT NULL) AS member_sales,
              (SELECT COALESCE(sum(total),0) FROM paid) AS all_sales,
              (SELECT count(*) FROM brandsper b JOIN mem ON mem.member_id = b.member_id WHERE nb > 1)::int AS cross_brand,
-             (SELECT COALESCE(sum(points) FILTER (WHERE points > 0),0) FROM point_ledger WHERE brand_id = ANY($1)) AS issued,
-             (SELECT COALESCE(-sum(points) FILTER (WHERE entry_type = 'redeem'),0) FROM point_ledger WHERE brand_id = ANY($1)) AS redeemed,
-             (SELECT COALESCE(sum(balance),0) FROM wallets WHERE brand_id = ANY($1)) AS outstanding`, [bs]);
+             (SELECT COALESCE(sum(points) FILTER (WHERE points > 0),0) FROM point_ledger WHERE brand_id = ANY($1) AND ${inP('created_at')}) AS issued,
+             (SELECT COALESCE(-sum(points) FILTER (WHERE entry_type = 'redeem'),0) FROM point_ledger WHERE brand_id = ANY($1) AND ${inP('created_at')}) AS redeemed,
+             (SELECT COALESCE(sum(balance),0) FROM wallets WHERE brand_id = ANY($1)) AS outstanding`, pr);
     const byBrand = await q(`SELECT b.id, (SELECT count(DISTINCT member_id) FROM point_ledger WHERE brand_id = b.id)::int AS members,
         (SELECT COALESCE(sum(total),0) FROM sales_transactions WHERE brand_id = b.id AND member_id IS NOT NULL AND status <> 'void') AS member_sales,
         (SELECT COALESCE(sum(total),0) FROM sales_transactions WHERE brand_id = b.id AND member_id IS NULL AND status <> 'void') AS other_sales
@@ -382,9 +406,9 @@ export default function (r) {
         (SELECT count(*) FROM members WHERE home_branch_id = br.id)::int AS home_members,
         count(s.*) FILTER (WHERE s.member_id IS NOT NULL)::int AS member_bills, count(s.*)::int AS bills,
         COALESCE(sum(s.total) FILTER (WHERE s.member_id IS NOT NULL),0) AS member_sales
-      FROM branches br LEFT JOIN sales_transactions s ON s.branch_id = br.id AND s.status <> 'void'
-      WHERE br.brand_id = ANY($1) ${s.branches ? 'AND br.id = ANY($2)' : ''} GROUP BY br.id ORDER BY br.id`, s.branches ? [bs, s.branches] : [bs]);
-    return { kpi: k, byBrand, branches };
+      FROM branches br LEFT JOIN sales_transactions s ON s.branch_id = br.id AND s.status <> 'void' AND ${inP('s.paid_at')}
+      WHERE br.brand_id = ANY($1) ${s.branches ? 'AND br.id = ANY($4)' : ''} GROUP BY br.id ORDER BY br.id`, s.branches ? [...pr, s.branches] : pr);
+    return { kpi: k, byBrand, branches, period: per.out };
   });
 
   // รายชื่อสมาชิกของแบรนด์: ค้นหา + กรองระดับ/สาขาที่สมัคร/แท็ก + แบ่งหน้า · all=1 = ทั้งหมด (ดาวน์โหลด สูงสุด 5,000)
