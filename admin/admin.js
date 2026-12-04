@@ -68,6 +68,7 @@
         try { S.staff = await api('GET', '/api/admin/me'); } catch (e) { S.token = null; store.set('crm-admin-token', null); }
       }
       S.allBrands = brands;
+      S.dp = store.get('crm-admin-dash') || 'today';
       if (!S.staff) return loginView();
       await enter();
     } catch (e) { if (!e.silent) $app.innerHTML = '<div class="center"><div class="login"><h2>เปิดหลังบ้านไม่สำเร็จ</h2><p class="muted">' + esc(e.message) + '</p><button class="btn" data-a="reload">ลองอีกครั้ง</button></div></div>'; }
@@ -106,7 +107,7 @@
   /* ---------- โหลดข้อมูลของแต่ละหน้า ---------- */
   async function load() {
     const b = S.brand; const d = S.data;
-    if (S.page === 'dash') d.dash = await api('GET', '/api/admin/dashboard?brand=' + b);
+    if (S.page === 'dash') d.dash = await api('GET', '/api/admin/dashboard?brand=' + b + '&period=' + encodeURIComponent(S.dp));
     if (S.page === 'rewards') [d.rewards, d.tpls] = await Promise.all([api('GET', '/api/admin/rewards'), api('GET', '/api/admin/coupon-templates?brand=' + b)]);
     if (S.page === 'coupons') d.coupons = await api('GET', '/api/admin/coupon-templates?brand=' + b);
     if (S.page === 'rules') d.rules = await api('GET', '/api/admin/earn-rules');
@@ -145,14 +146,23 @@
     const tf = document.querySelector('form[data-f="tag"]'); if (tf) syncTagForm(tf);
   }
 
+  const DP = [['today', 'วันนี้'], ['yesterday', 'เมื่อวานนี้'], ['week', 'สัปดาห์นี้'], ['month', 'เดือนนี้'], ['lastmonth', 'เดือนที่แล้ว'], ['all', 'ทั้งหมด']];
+  const dayTh = (ymd) => date(ymd + 'T12:00:00+07:00');
   function dashView() {
     const d = S.data.dash; if (!d) return '';
-    const k = d.kpi;
+    const k = d.kpi; const pe = d.period || {};
+    const range = !pe.from ? 'ตลอดเวลา' : pe.from === pe.to ? dayTh(pe.from) : dayTh(pe.from) + ' – ' + dayTh(pe.to);
+    const isPreset = DP.some((x) => x[0] === S.dp);
     const box = (label, v, sub) => '<div class="kpi"><small class="muted">' + label + '</small><b class="num">' + v + '</b>' + (sub ? '<small class="muted">' + sub + '</small>' : '') + '</div>';
-    return '<div class="kpis">' + box('สมาชิกทั้งหมด', fmt(k.total), '+' + fmt(k.new30) + ' ใน 30 วัน') + box('ซื้อใน 30 วัน', fmt(k.active30)) +
-      box('ซื้อซ้ำ', fmt(k.repeaters), 'จากผู้ซื้อ ' + fmt(k.buyers) + ' คน') + box('ยอดขายสมาชิก', fmt(k.member_sales) + ' ฿', 'จากทั้งหมด ' + fmt(k.all_sales) + ' ฿') +
-      box('แต้มที่แจก', fmt(k.issued)) + box('แต้มที่แลก', fmt(k.redeemed)) + box('แต้มคงค้าง', fmt(k.outstanding)) + '</div>' +
-      '<div class="card"><h2>รายสาขา</h2><div class="wrap"><table class="tbl"><thead><tr><th>สาขา</th><th class="r">สมาชิกประจำ</th><th class="r">บิลสมาชิก / ทั้งหมด</th><th class="r">ยอดขายสมาชิก</th><th>POS ล่าสุด</th></tr></thead><tbody>' +
+    const pick = '<div class="dpick"><div class="bpick" role="group" aria-label="เลือกช่วงเวลา">' +
+      DP.map((x) => '<button type="button" data-a="dpPeriod" data-v="' + x[0] + '" aria-pressed="' + (S.dp === x[0]) + '">' + x[1] + '</button>').join('') +
+      '</div><label class="dpday">หรือเลือกวัน <input type="date" id="dp-day" max="' + today() + '" value="' + (isPreset ? '' : esc(S.dp)) + '"></label></div>' +
+      '<p class="muted dprange">ช่วงที่แสดง: <b>' + range + '</b></p>';
+    return pick + '<div class="kpis">' + box('สมาชิกทั้งหมด', fmt(k.total), 'ณ ปัจจุบัน') + box('สมาชิกใหม่', fmt(k.new_members), 'ในช่วงที่เลือก') +
+      box('ผู้ซื้อ (สมาชิก)', fmt(k.buyers), 'ซื้อซ้ำ ' + fmt(k.repeaters) + ' คน') + box('ยอดขายสมาชิก', fmt(k.member_sales) + ' ฿', 'จากทั้งหมด ' + fmt(k.all_sales) + ' ฿') +
+      box('บิลสมาชิก', fmt(k.member_bills), 'ในช่วงที่เลือก') + box('แต้มที่แจก', fmt(k.issued), 'ในช่วงที่เลือก') + box('แต้มที่แลก', fmt(k.redeemed), 'ในช่วงที่เลือก') +
+      box('แต้มคงค้าง', fmt(k.outstanding), 'ณ ปัจจุบัน') + '</div>' +
+      '<div class="card"><h2>รายสาขา · ' + range + '</h2><div class="wrap"><table class="tbl"><thead><tr><th>สาขา</th><th class="r">สมาชิกประจำ</th><th class="r">บิลสมาชิก / ทั้งหมด</th><th class="r">ยอดขายสมาชิก</th><th>POS ล่าสุด</th></tr></thead><tbody>' +
       d.branches.map((b) => '<tr><td>' + esc(b.name) + '</td><td class="r num">' + fmt(b.home_members) + '</td><td class="r num">' + fmt(b.member_bills) + ' / ' + fmt(b.bills) + '</td><td class="r num">' + fmt(b.member_sales) + '</td><td>' + (b.pos_last_seen ? date(b.pos_last_seen) : '<span class="pill off">ยังไม่เชื่อม</span>') + '</td></tr>').join('') +
       '</tbody></table></div></div>';
   }
@@ -970,6 +980,10 @@
     logout: () => logout(),
     page: async (v) => { S.page = v; S.edit = null; S.err = ''; S.member = null; await load(); window.scrollTo(0, 0); },
     brand: async (v) => { S.brand = v; store.set('crm-admin-brand', v); S.member = null; applyTheme(); await load(); },
+    dpPeriod: async (v) => {
+      if (!/^(today|yesterday|week|month|lastmonth|all|\d{4}-\d{2}-\d{2})$/.test(v)) return;
+      S.dp = v; store.set('crm-admin-dash', v); await load();
+    },
     close: () => { S.edit = null; S.err = ''; render(); },
     editReward: async (v) => {
       const r = v === 'new' ? null : S.data.rewards.find((x) => String(x.id) === String(v));
@@ -1219,6 +1233,7 @@
     const f = e.target.closest && e.target.closest('form[data-f="coupon"]'); if (f) syncCoupon(f);
   });
   document.addEventListener('change', (e) => {
+    if (e.target.id === 'dp-day' && e.target.value) { guard(() => A.dpPeriod(e.target.value)); return; }
     if (e.target.dataset && e.target.dataset.vf && S.edit && S.edit.kind === 'vouchers') { S.edit[e.target.dataset.vf] = e.target.value; render(); return; }
     const ms = e.target.closest && e.target.closest('form[data-f="msearch"]');
     if (ms && e.target.tagName === 'SELECT') ms.requestSubmit();

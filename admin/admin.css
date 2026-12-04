@@ -40,6 +40,10 @@ small { font-size: 13px; }
 .bpick { display: flex; gap: 6px; flex-wrap: wrap; }
 .bpick button { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 6px 14px; min-height: 40px; }
 .bpick button[aria-pressed="true"] { background: var(--a); border-color: var(--a); color: #fff; font-weight: 600; }
+.dpick { display: flex; gap: 10px 16px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.dpday { display: flex; gap: 6px; align-items: center; font-size: 14px; color: var(--muted); }
+.dpday input { min-height: 40px; border: 1px solid var(--line); border-radius: 10px; padding: 4px 10px; font: inherit; background: var(--card); color: inherit; }
+.dprange { margin: -4px 0 0; font-size: 14px; }
 
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
 .card .hd { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
