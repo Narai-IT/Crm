@@ -32,13 +32,21 @@ export async function liffUser(req) {
   throw unauthorized('ต้องเปิดผ่าน LINE');
 }
 
+// เครื่อง POS จากกุญแจ (API key) · null = ไม่มีกุญแจนี้ (หรือถูกยกเลิกแล้ว)
+export async function terminalByKey(key) {
+  if (!key) return null;
+  const t = await one('SELECT t.*, b.brand_id FROM pos_terminals t JOIN branches b ON b.id = t.branch_id WHERE t.api_key_hash = $1', [sha256(String(key))]);
+  if (!t) return null;
+  await q('UPDATE pos_terminals SET last_seen_at = now() WHERE id = $1', [t.id]);
+  return { terminalId: t.id, branchId: t.branch_id, brandId: t.brand_id, kind: t.kind };
+}
+
 export async function posTerminal(req) {
   const key = req.headers['x-api-key'];
   if (key) {
-    const t = await one('SELECT t.*, b.brand_id FROM pos_terminals t JOIN branches b ON b.id = t.branch_id WHERE t.api_key_hash = $1', [sha256(key)]);
+    const t = await terminalByKey(key);
     if (!t) throw unauthorized('API key ไม่ถูกต้อง');
-    await q('UPDATE pos_terminals SET last_seen_at = now() WHERE id = $1', [t.id]);
-    return { terminalId: t.id, branchId: t.branch_id, brandId: t.brand_id, kind: t.kind, staffId: req.headers['x-staff-id'] || null };
+    return { ...t, staffId: req.headers['x-staff-id'] || null };
   }
   if (DEV && req.headers['x-dev-branch']) {
     const b = await one('SELECT * FROM branches WHERE id = $1', [String(req.headers['x-dev-branch'])]);
