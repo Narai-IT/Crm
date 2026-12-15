@@ -1316,12 +1316,19 @@ t('LOGA: set_customer_profile ตั้งระดับขั้นต่ำ (
   assert.equal((await form('main/set_customer_profile', { cuid: '0899999999', ...L })).code, 400);
 });
 
-t('LOGA: ที่อยู่หลักบอกรายการ endpoint · / ซ้ำใน URL ใช้ได้', async () => {
-  for (const u of ['/api/loga', '/api/loga/']) {
+t('LOGA: ใช้ /api/<คำสั่ง> ตรง ๆ ได้ · ที่อยู่หลักบอกรายการ endpoint · / ซ้ำใน URL ใช้ได้', async () => {
+  for (const u of ['/api', '/api/', '/api/loga', '/api/loga/']) {
     const r = await (await fetch(base + u)).json();
-    assert.equal(r.code, 200); assert.ok(r.endpoints.includes('/api/loga/main/login'));
+    assert.equal(r.code, 200); assert.ok(r.endpoints.includes('/api/main/login'));
   }
-  const r = await (await fetch(base + '/api/loga//main/login', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'user=x' })).json();
-  assert.equal(r.code, 400);
+  for (const u of ['/api/main/login', '/api//main/login', '/api/loga//main/login']) {
+    const r = await (await fetch(base + u, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'user=x' })).json();
+    assert.equal(r.code, 400, u);
+  }
+  // บัญชีเดียวกัน ใช้ที่อยู่ใหม่ได้ทั้งชุด
+  const L = globalThis.__loga;
+  const info = await (await fetch(base + '/api/main/get_customer_info', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ cuid: 'MB-0012845', ...L }).toString() })).json();
+  assert.equal(info.uid, 'MB-0012845');
+  assert.equal((await (await fetch(base + '/api/activities/get_activity_detail?token=' + L.token + '&uuid=' + L.uuid)).json()).code, 200);
   assert.equal((await fetch(base + '/api/pos//whoami')).status, 404);
 });

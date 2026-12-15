@@ -14,7 +14,7 @@ import admin from './routes/admin.js';
 import webhook from './routes/webhook.js';
 import dev from './routes/dev.js';
 import pub from './routes/public.js';
-import loga, { parseLogaBody } from './routes/loga.js';
+import loga, { parseLogaBody, isLogaPath } from './routes/loga.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const STATIC_ROOT = process.env.STATIC_ROOT || join(here, '..', '..', 'demo');
@@ -31,9 +31,10 @@ export function buildServer() {
   return http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     let path = url.pathname;
-    // ระบบที่เคยต่อ LOGA บางตัวต่อ URL เป็น .../api/loga//main/login (ที่อยู่ API ลงท้ายด้วย /) → รวม / ที่ซ้ำ
-    if (/^\/+api\/+loga(\/|$)/.test(path)) path = path.replace(/\/{2,}/g, '/');
-    const isApi = path.startsWith('/api/') || path.startsWith('/webhooks/');
+    // ระบบที่เคยต่อ LOGA บางตัวต่อ URL เป็น .../api//main/login (ที่อยู่ API ลงท้ายด้วย /) → รวม / ที่ซ้ำ (เฉพาะ path ของ LOGA)
+    const single = path.replace(/\/{2,}/g, '/');
+    if (single !== path && isLogaPath(single)) path = single;
+    const isApi = path === '/api' || path.startsWith('/api/') || path.startsWith('/webhooks/');
     if (!isApi) {
       // หน้า LIFF ของลูกค้า: /liff/ (ตั้งเป็น Endpoint URL ของ LIFF app)
       if (path === '/liff') { res.writeHead(302, { location: '/liff/' + url.search }); return res.end(); }
@@ -62,7 +63,7 @@ export function buildServer() {
       if (req.method !== 'GET') {
         raw = await readBody(req, path === '/api/admin/coupon-images' || path === '/api/admin/richmenus' || path === '/api/pos/menu' ? 4e6 : 1e6);
         // ชั้นแปลง LOGA รับได้ทั้ง JSON, form-urlencoded และ multipart (แบบที่ระบบเดิมของ LOGA ส่ง) · API อื่นรับ JSON อย่างเดียวเหมือนเดิม
-        if (path.startsWith('/api/loga/')) body = parseLogaBody(raw, req.headers['content-type']);
+        if (isLogaPath(path)) body = parseLogaBody(raw, req.headers['content-type']);
         else if (raw.length) { try { body = JSON.parse(raw.toString('utf8')); } catch { throw new HttpError(400, 'bad_json', 'JSON ไม่ถูกต้อง'); } }
       }
       const [handler, summary] = m.handlers;
