@@ -2,7 +2,7 @@
 // worker เรียก runDueRounds ทุกนาที · 1 รอบต่อคูปองส่งได้ครั้งเดียว (coupon_rounds unique) แม้รันหลาย instance หรือรีสตาร์ทกลางรอบ
 import { issueCoupon, currentRule, MEMBER_SCOPE, OPEN_TPL } from './core.js';
 import { queueMessage } from './line.js';
-import { tierSql } from '../util.js';
+import { tierSql, tierFloorSql } from '../util.js';
 
 const BKK = 7 * 3600e3;
 const pad = (n) => String(n).padStart(2, '0');
@@ -60,10 +60,11 @@ export async function roundAudience(db, { brandId, tiers, followersOnly, pick, l
       SELECT m.id, COALESCE(k.follow_status, 'none') AS follow,
         COALESCE((SELECT sum(points) FROM point_ledger l WHERE l.member_id = m.id AND l.brand_id = $1 AND l.points > 0 AND l.entry_type NOT IN ('merge', 'refund') AND l.created_at > now() - interval '365 days'), 0)::int AS earned,
         (SELECT max(created_at) FROM point_ledger l WHERE l.member_id = m.id AND l.brand_id = $1) AS last_at,
+        (SELECT tier FROM member_tier_overrides o WHERE o.member_id = m.id AND o.brand_id = $1) AS tier_floor,
         (SELECT line_user_id FROM member_line_identities i WHERE i.member_id = m.id ORDER BY linked_at DESC LIMIT 1) AS line_user_id
       FROM members m LEFT JOIN member_brand_links k ON k.member_id = m.id AND k.brand_id = $1
       WHERE m.status = 'active' AND ${MEMBER_SCOPE}) x
-    WHERE ($2::text[] IS NULL OR ${tierSql(rule, 'x.earned')} = ANY($2)) AND (NOT $3 OR x.follow = 'follow')
+    WHERE ($2::text[] IS NULL OR ${tierSql(rule, `GREATEST(x.earned, ${tierFloorSql(rule, 'x.tier_floor')})`)} = ANY($2)) AND (NOT $3 OR x.follow = 'follow')
     ORDER BY ${order}${limit ? ' LIMIT ' + (parseInt(limit, 10) || 1) : ''}`, [brandId, tiers && tiers.length ? tiers : null, !!followersOnly]);
 }
 

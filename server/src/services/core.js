@@ -2,7 +2,7 @@
 // ทุกฟังก์ชันรับ db ที่อยู่ใน transaction (จาก tx()) เพื่อให้ทั้งชุดสำเร็จหรือยกเลิกพร้อมกัน
 import crypto from 'node:crypto';
 import { conflict, bad, notFound, HttpError } from '../http.js';
-import { calcPoints, memberIdOf, randomCode, sha256, DEV, REQUIRE_OTP, tierOf, checkMemberPin, readCouponQr } from '../util.js';
+import { calcPoints, memberIdOf, randomCode, sha256, DEV, REQUIRE_OTP, tierOf, tierFloor, checkMemberPin, readCouponQr } from '../util.js';
 import { queueMessage } from './line.js';
 import { loadCart, makePool, evalItems, consume } from './cart.js';
 
@@ -78,13 +78,15 @@ export async function walletsOf(db, memberId) {
     `SELECT b.id AS brand_id, COALESCE(w.balance, 0) AS balance,
             COALESCE((SELECT sum(points) FROM point_ledger l WHERE l.member_id = $1 AND l.brand_id = b.id AND l.points > 0
                       AND l.entry_type NOT IN ('merge', 'refund') AND l.created_at > now() - interval '365 days'), 0) AS earned_12m,
-            (SELECT min(expires_at) FROM point_lots p WHERE p.member_id = $1 AND p.brand_id = b.id AND p.remaining > 0) AS next_expiry
+            (SELECT min(expires_at) FROM point_lots p WHERE p.member_id = $1 AND p.brand_id = b.id AND p.remaining > 0) AS next_expiry,
+            (SELECT tier FROM member_tier_overrides o WHERE o.member_id = $1 AND o.brand_id = b.id) AS tier_floor
        FROM brands b LEFT JOIN wallets w ON w.brand_id = b.id AND w.member_id = $1 WHERE b.is_active ORDER BY b.id`, [memberId]);
   const out = {};
   for (const b of brands) {
     const r = rows.find((x) => x.brand_id === b.id);
     const rule = await currentRule(db, b.id);
-    out[b.id] = { balance: r.balance, earned12m: r.earned_12m, tier: tierOf(rule, r.earned_12m), nextExpiry: r.next_expiry };
+    // ระดับขั้นต่ำที่ตั้งเอง (main/set_customer_profile ของ LOGA) ทำให้ระดับสูงขึ้นได้ ไม่ทำให้ต่ำลง
+    out[b.id] = { balance: r.balance, earned12m: r.earned_12m, tier: tierOf(rule, Math.max(r.earned_12m, tierFloor(rule, r.tier_floor))), tierFloor: r.tier_floor || null, nextExpiry: r.next_expiry };
   }
   return out;
 }

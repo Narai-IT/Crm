@@ -799,7 +799,7 @@
       list.map((b) => '<tr class="' + (b.is_active ? '' : 'off') + '"><td>' + esc(b.id) + '</td><td>' + esc(b.name) + '</td><td>' + esc(b.phone || '-') + '</td><td>' + esc(String(b.open_time || '').slice(0, 5)) + ' - ' + esc(String(b.close_time || '').slice(0, 5)) + '</td><td>' + (b.pos_mode === 'manual' ? 'กรอกเอง' : b.pos_last_seen ? 'ล่าสุด ' + date(b.pos_last_seen) : '<span class="pill off">ยังไม่เชื่อม</span>') + '</td>' +
         '<td>' + (b.pos_keys ? fmt(b.pos_keys) + ' เครื่อง' : '<span class="pill off">ยังไม่มี</span>') + '</td>' +
         '<td>' + (b.earn_enabled ? '<span class="pill">เปิด</span>' : '<span class="pill off">ปิด</span>') + '</td><td>' + (b.is_active ? '<span class="pill">เปิดอยู่</span>' : '<span class="pill off">ปิดสาขา</span>') + '</td>' +
-        '<td class="r" style="white-space:nowrap"><button class="btn ghost sm" data-a="toggleEarn" data-v="' + esc(b.id) + '">' + (b.earn_enabled ? 'ปิดสะสมแต้ม' : 'เปิดสะสมแต้ม') + '</button> <button class="btn ghost sm" data-a="posKeys" data-v="' + esc(b.id) + '">🔑 กุญแจ POS</button> <button class="btn ghost sm" data-a="editBranch" data-v="' + esc(b.id) + '">แก้ไข</button></td></tr>').join('') +
+        '<td class="r" style="white-space:nowrap"><button class="btn ghost sm" data-a="toggleEarn" data-v="' + esc(b.id) + '">' + (b.earn_enabled ? 'ปิดสะสมแต้ม' : 'เปิดสะสมแต้ม') + '</button> <button class="btn ghost sm" data-a="posKeys" data-v="' + esc(b.id) + '">🔑 กุญแจ POS</button> <button class="btn ghost sm" data-a="logaAccounts" data-v="' + esc(b.id) + '" title="บัญชีเข้าสู่ระบบ API แบบ LOGA">🔗 LOGA</button> <button class="btn ghost sm" data-a="editBranch" data-v="' + esc(b.id) + '">แก้ไข</button></td></tr>').join('') +
       '</tbody></table></div><small class="muted">ลบสาขาได้เฉพาะสาขาที่ยังไม่มีบิลหรือสมาชิก ถ้ามีประวัติแล้วให้ "ปิดสาขา" (ลูกค้าจะไม่เห็นในหน้าสมัคร แต่ข้อมูลเก่ายังอยู่ครบ)</small></div>';
   }
   function branchForm(id) {
@@ -837,6 +837,23 @@
           '<td class="r"><button type="button" class="btn danger sm" data-a="revokePosKey" data-v="' + esc(t.id) + '">ยกเลิกกุญแจ</button></td></tr>').join('') + '</tbody></table></div>'
         : '<p class="muted">สาขานี้ยังไม่มีกุญแจ POS</p>') +
       errHtml() + '<div class="actions">' + (k ? '' : '<button type="button" class="btn" data-a="issuePosKey">🔑 ออกกุญแจใหม่</button>') + '<button type="button" class="btn ghost" data-a="close"' + (k ? ' style="margin-left:auto"' : '') + '>ปิด</button></div>';
+  }
+  // บัญชีเข้าสู่ระบบแบบ LOGA (main/login) ของสาขา · สำหรับระบบที่เคยต่อกับ LOGA · รหัสผ่านแสดงครั้งเดียว
+  function logaPanel(e) {
+    const n = e.newPw;
+    const POS_TXT = { cashier: 'แคชเชียร์', manager: 'ผู้จัดการ (เปลี่ยนระดับ/ข้อมูลสมาชิกได้)' };
+    return '<p class="muted" style="margin:0">ระบบที่เคยต่อกับ LOGA เปลี่ยนที่อยู่ API เป็น <code>' + esc(location.origin) + '/api/loga/</code> แล้วเข้าสู่ระบบ (main/login) ด้วยบัญชีด้านล่าง · ทำงานในนามสาขา ' + esc(e.id) + '</p>' +
+      (n ? '<div class="keybox"><code id="pos-key" style="white-space:pre-wrap">user: ' + esc(n.user) + '\npass: ' + esc(n.password) + '\nMD5: ' + esc(n.md5) + '</code><button type="button" class="btn" data-a="copyPosKey">📋 คัดลอก</button></div>' +
+        '<div class="keywarn">⚠️ รหัสผ่านแสดง <b>ครั้งเดียว</b> · ช่อง pass ของ LOGA ส่งเป็น MD5 · ห้ามส่งในแชท/LINE</div>' : '') +
+      (e.list.length ? '<div class="wrap"><table class="tbl"><thead><tr><th>ชื่อผู้ใช้</th><th>ชื่อ</th><th>สิทธิ์</th><th>สร้างเมื่อ</th><th>เข้าล่าสุด</th><th></th></tr></thead><tbody>' +
+        e.list.map((a) => '<tr><td><b>' + esc(a.id) + '</b></td><td>' + esc(a.name) + '</td><td>' + esc(POS_TXT[a.position] || a.position) + '</td><td>' + (a.created_at ? dt(a.created_at) : '-') + '</td><td>' + (a.last_login_at ? dt(a.last_login_at) : '—') + '</td>' +
+          '<td class="r" style="white-space:nowrap"><button type="button" class="btn ghost sm" data-a="logaResetPw" data-v="' + esc(a.id) + '">ตั้งรหัสใหม่</button> <button type="button" class="btn danger sm" data-a="logaDelete" data-v="' + esc(a.id) + '">ลบ</button></td></tr>').join('') + '</tbody></table></div>'
+        : '<p class="muted">สาขานี้ยังไม่มีบัญชี LOGA</p>') +
+      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:12px">' +
+      '<div class="field"><label for="lg-user">ชื่อผู้ใช้ใหม่</label><input id="lg-user" placeholder="เช่น hl01-pos1" autocomplete="off"></div>' +
+      '<div class="field"><label for="lg-name">ชื่อเรียก</label><input id="lg-name" placeholder="เครื่องหน้าร้าน"></div>' +
+      '<div class="field"><label for="lg-pos">สิทธิ์</label><select id="lg-pos"><option value="cashier">' + POS_TXT.cashier + '</option><option value="manager">' + POS_TXT.manager + '</option></select></div></div>' +
+      errHtml() + '<div class="actions"><button type="button" class="btn" data-a="logaCreate">+ สร้างบัญชี</button><button type="button" class="btn ghost" data-a="close">ปิด</button></div>';
   }
   function branchLabel(id) { for (const b of S.allBrands) { const x = b.branches.find((y) => y.id === id); if (x) return x.name; } return id; }
   function staffView() {
@@ -932,11 +949,12 @@
     if (e.kind === 'staff') { title = e.id ? 'แก้ไขผู้ใช้ ' + e.id : 'เพิ่มผู้ใช้'; body = staffForm(e.id); }
     if (e.kind === 'branch') { title = e.id ? 'แก้ไขสาขา ' + e.id : 'เพิ่มสาขา · ' + brand().name; body = branchForm(e.id); }
     if (e.kind === 'poskeys') { title = '🔑 กุญแจ POS · ' + e.id + ' ' + branchLabel(e.id); body = posKeysPanel(e); }
+    if (e.kind === 'loga') { title = '🔗 บัญชี LOGA · ' + e.id + ' ' + branchLabel(e.id); body = logaPanel(e); }
     if (e.kind === 'staffpw') { title = 'ตั้งรหัสผ่านใหม่ให้ ' + e.id; body = staffPwForm(e.id); }
     if (e.kind === 'newMember') { title = 'เพิ่มสมาชิก · ' + brand().name; body = addMemberForm(); }
     if (e.kind === 'tags') { title = 'จัดการแท็กสมาชิก · ' + brand().name; body = tagManager(); }
     if (e.kind === 'vouchers') { title = 'Voucher กระดาษ · ' + e.data.template.title; body = voucherPanel(e); }
-    return '<div class="scrim" data-a="close"></div><div class="dialog' + (e.kind === 'coupon' || e.kind === 'reward' || e.kind === 'tags' || e.kind === 'vouchers' || e.kind === 'poskeys' ? ' wide' : '') + '" role="dialog" aria-modal="true" aria-label="' + esc(title) + '"><h2>' + esc(title) + '</h2>' + body + '</div>';
+    return '<div class="scrim" data-a="close"></div><div class="dialog' + (e.kind === 'coupon' || e.kind === 'reward' || e.kind === 'tags' || e.kind === 'vouchers' || e.kind === 'poskeys' || e.kind === 'loga' ? ' wide' : '') + '" role="dialog" aria-modal="true" aria-label="' + esc(title) + '"><h2>' + esc(title) + '</h2>' + body + '</div>';
   }
 
   /* ---------- การกด ---------- */
@@ -1007,10 +1025,34 @@
       const b = (S.data.branches || []).find((x) => x.id === e.id); if (b) b.pos_keys = e.list.length;
     },
     copyPosKey: async () => {
-      const k = S.edit && S.edit.newKey; if (!k) return;
+      const k = S.edit && (S.edit.newKey || (S.edit.newPw && 'user: ' + S.edit.newPw.user + '\npass: ' + S.edit.newPw.password + '\nMD5: ' + S.edit.newPw.md5)); if (!k) return;
       try { await navigator.clipboard.writeText(k); toast('คัดลอกกุญแจแล้ว'); } catch (err) {
         const el = document.getElementById('pos-key'); const rg = document.createRange(); rg.selectNodeContents(el); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(rg); toast('เลือกกุญแจไว้แล้ว กด Ctrl+C');
       }
+    },
+    logaAccounts: async (v) => {
+      const list = await api('GET', '/api/admin/branches/' + encodeURIComponent(v) + '/loga-accounts');
+      S.edit = { kind: 'loga', id: v, list, newPw: null }; S.err = ''; render();
+    },
+    logaCreate: async () => {
+      const e = S.edit; if (!e || e.kind !== 'loga') return;
+      const user = document.getElementById('lg-user').value.trim();
+      if (!user) { S.err = 'ใส่ชื่อผู้ใช้'; render(); return; }
+      const r = await api('POST', '/api/admin/branches/' + encodeURIComponent(e.id) + '/loga-accounts', { user, name: document.getElementById('lg-name').value, position: document.getElementById('lg-pos').value });
+      e.list = [r.account].concat(e.list); e.newPw = { user: r.account.id, password: r.password, md5: r.passwordMd5 }; S.err = ''; render();
+    },
+    logaResetPw: async (v) => {
+      const e = S.edit; if (!e || e.kind !== 'loga') return;
+      if (!confirm('ตั้งรหัสผ่านใหม่ให้ ' + v + '?\n\nเครื่องที่เข้าสู่ระบบด้วยรหัสเดิมจะใช้งานไม่ได้จนกว่าจะเข้าใหม่')) return;
+      const r = await api('POST', '/api/admin/branches/' + encodeURIComponent(e.id) + '/loga-accounts/' + encodeURIComponent(v) + '/password', {});
+      e.newPw = { user: r.account.id, password: r.password, md5: r.passwordMd5 }; S.err = ''; render();
+    },
+    logaDelete: async (v) => {
+      const e = S.edit; if (!e || e.kind !== 'loga') return;
+      if (!confirm('ลบบัญชี ' + v + '?\n\nเครื่องที่ใช้บัญชีนี้จะเรียก API แบบ LOGA ไม่ได้ทันที')) return;
+      await api('DELETE', '/api/admin/branches/' + encodeURIComponent(e.id) + '/loga-accounts/' + encodeURIComponent(v));
+      e.list = e.list.filter((a) => a.id !== v); if (e.newPw && e.newPw.user === v) e.newPw = null;
+      toast('ลบบัญชีแล้ว'); render();
     },
     revokePosKey: async (v) => {
       const e = S.edit; if (!e || e.kind !== 'poskeys') return;

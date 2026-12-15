@@ -81,7 +81,7 @@ server/
     services/richmenu.js       ริชเมนู LINE: แบบช่อง, ตรวจรูป, ติดตั้งผ่าน Messaging API (หน้าหลังบ้าน "ริชเมนู LINE")
     services/rounds.js         คูปองของขวัญส่งอัตโนมัติตามรอบ (worker ตรวจทุกนาที · 1 รอบส่งครั้งเดียว)
     services/cart.js           รายการอาหารในบิล → เงื่อนไขสินค้าของคูปอง / ส่วนลดของฟรี (จับคู่เมนูจากชื่อหรือ menuId)
-    routes/                    liff · pos · admin · webhook · dev
+    routes/                    liff · pos · admin · webhook · dev · loga (API แบบ LOGA)
     worker.js                  ส่งข้อความหลัง commit, แต้ม/คูปองหมดอายุ
   test/api.test.js             ทดสอบ flow หลัก 15 กรณี
 ```
@@ -94,6 +94,7 @@ server/
 | หน้าร้าน | `X-Api-Key` ของเครื่อง (ผูกกับสาขา) | `POST /api/pos/members/resolve` · `POST /api/pos/transactions` (เลขบิลกันซ้ำ) · `POST /api/pos/refunds` · `POST /api/pos/point-requests` · `GET /api/pos/bills` |
 | หลังบ้าน (หน้าเว็บ `/admin/`) | `POST /api/admin/login` → `Authorization: Bearer <token>` | dashboard · members · point-adjustments (+approve/reject) · earn-rules · rewards · coupon-templates · coupon-images · members/:id/coupons · campaigns (+preview) · branches · staff · audit-logs · line-channels |
 | LINE | `X-Line-Signature` | `POST /webhooks/line/{narai|wakame|humlai}` |
+| แบบ LOGA (ระบบที่เคยต่อ LOGA) | `main/login` → `token` + `uuid` เดิม (หรือ `X-Api-Key` ของเครื่อง POS) | `/api/loga/main/login` · `main/get_customer_info` · `main/set_customer_profile` · `points/add_customer_point` · `points/use_customer_point` · `activities/get_activity_detail` · `activities/check_ref_code` (ดูหัวข้อด้านล่าง) |
 
 ตัวอย่างเรียกจาก POS:
 
@@ -114,3 +115,24 @@ curl -X POST http://localhost:3000/api/pos/transactions \
 5. สมัครสมาชิก: ค่าเริ่มต้น `REQUIRE_PHONE_OTP=0` ลูกค้ากรอกเบอร์อย่างเดียว (LINE ยืนยันตัวตนให้แล้ว) · เบอร์ที่เป็นสมาชิกอยู่แล้วระบบจะไม่ผูกให้เอง ต้องให้พนักงานผูก · ถ้าต้องการยืนยันเบอร์ด้วย SMS ให้ต่อผู้ให้บริการ SMS (งาน `sms_otp` เข้าคิวไว้แต่ยังไม่ส่ง) แล้วตั้ง `REQUIRE_PHONE_OTP=1`
 6. ใช้ PostgreSQL แบบ managed (เช่น Cloud SQL / RDS / Supabase ใน region กรุงเทพหรือสิงคโปร์) เปิด backup อัตโนมัติ
 7. หน้า LIFF จริงอยู่ที่ `/liff/` (โฟลเดอร์ `liff/`) ใช้ `liff.getIDToken()` เป็น Bearer token · ขั้นตอนตั้งค่าทั้งหมดอยู่ใน [docs/LINE-SETUP.md](../docs/LINE-SETUP.md)
+
+## API แบบ LOGA (`/api/loga/...`)
+
+ชั้นแปลงให้ระบบที่เคยต่อกับ LOGA เปลี่ยนที่อยู่ API มาที่ CRM ได้ ชื่อ endpoint และชื่อฟิลด์ตาม LOGA ทำงานบนข้อมูลชุดเดียวกับ `/api/pos` (แต้ม คูปอง บิล) โค้ดอยู่ที่ `src/routes/loga.js`
+
+- รับ `application/x-www-form-urlencoded`, `multipart/form-data` หรือ JSON · POST หรือ GET (ค่าใน query)
+- ตอบ HTTP 200 เสมอ · ผลอยู่ใน `code` (200 = สำเร็จ, 400/401/403/404/409/429/500 = ผิดพลาด) และ `msg` · รูปแบบคำตอบแก้ได้ที่ `okBody` / `errBody` ใน `loga.js`
+- บัญชีเข้าสู่ระบบ: หลังบ้าน › สาขา › 🔗 LOGA หรือ `node --env-file=.env scripts/manage.js loga-account HL01 hl01-pos1 manager` · `pass` ส่งเป็น MD5 ของรหัสผ่าน (ส่งรหัสตรง ๆ ก็ได้) · token อายุ 30 วัน ใช้ได้กับ `uuid` ที่ใช้ตอนเข้าสู่ระบบเท่านั้น · สิทธิ์ `cashier` ทำได้ทุกอย่างยกเว้น `set_customer_profile` (`manager`)
+- `card_id` = รหัสแบรนด์ (`humlai`) หรือตัวย่อ (`HL`) · ไม่ส่งก็ได้ · `cuid` / `pcard_id` = เลขสมาชิก (`MB-0012845` หรือ `12845`), เบอร์โทร หรือ QR บัตรสมาชิก (`QR.`)
+
+| Endpoint | ส่งเข้า | ได้กลับ / พฤติกรรม |
+|---|---|---|
+| `main/login` | `user` `pass` `uuid` | `token` `mid` (แบรนด์) `name` `position` `store_id` (สาขา) `store_name` `expires_in` |
+| `main/get_customer_info` | `card_id` `cuid` `token` `uuid` (`limit` จำนวนประวัติ, ค่าเริ่มต้น 20) | `uid` `pcard_id` `name` `fname` `lname` `tel` (ปิดบางหลัก) `mail` `address` `gender` `birthday.day/month/year` `social` `level` (1 Silver · 2 Gold · 3 Platinum · 4 Diamond) `level_text` `level_fixed` `credits` `ss_id` `card_id` `created` `create_by` `updated` `expired` `status` `mid` `card_type` `pcard_no` `point.now` `point.expiring` (หมดอายุใน 30 วัน) `point.expiring_date` `history[]` (`transaction_id` `at` `amount` `name` `balance` `type` `store_id`) |
+| `main/set_customer_profile` | `card_id` `cuid` `level` + (ไม่บังคับ) `fname` `lname` `name` `mail` `address` `gender` `birthday` | `level` = ระดับขั้นต่ำ (ระดับจริงคือค่าที่สูงกว่าระหว่างขั้นต่ำกับระดับจากแต้ม) · `1`/`SILVER` = เลิกตั้ง · ตอบข้อมูลสมาชิกเหมือน get_customer_info |
+| `points/add_customer_point` | `card_id` `cuid`/`pcard_id` `point` `formula_id` `cost` `remark` `reference` `replace_duplicate` | ไม่ส่ง `point` = คิดจาก `cost` ตามกฎแต้ม · `reference` ซ้ำ → `409` (+`duplicate: 1`) · `replace_duplicate=1` คืนแต้มรายการเดิมแล้วให้ใหม่ · ส่ง `cost` + `reference` จะบันทึกเป็นบิล (เลขบิลเดียวกับ `/api/pos/transactions` จึงไม่ได้แต้มซ้ำสองทาง) |
+| `points/use_customer_point` | `card_id` `cuid`/`pcard_id` `point` `pp_id` `remark` `reference` `replace_duplicate` | `pp_id` = รหัสของรางวัล → ตัดแต้มตามราคารางวัล ออกคูปองและบันทึกว่าใช้ที่สาขานี้ทันที · ไม่มี `pp_id` = ตัดแต้มตาม `point` · แต้มไม่พอ → `409` |
+| `activities/get_activity_detail` | `activity_id` (ไม่ส่ง = ทั้งหมดที่เปิดอยู่) | กิจกรรม = ของรางวัล (`R<id>`) และคูปองที่แจกอยู่ (`C<id>`): `name` `detail` `start_date` `end_date` `condition` `point` `pp_id` `quota` `used` `remaining` `status` |
+| `activities/check_ref_code` | `ref_code` (+`cuid` ถ้าจะเช็กเจ้าของ) | ตรวจโดยไม่เปลี่ยนสถานะ: รหัสคูปอง · Voucher · QR คูปอง (`CQ.`) · โค้ดโปรโมชัน · เลขอ้างอิง/เลขบิลที่บันทึกแต้มแล้ว → `valid` `type` `status` `reason` `activity_id` `uid` `expired_at` `used_at` `used_store_id` |
+
+ทุกการเพิ่ม/ตัดแต้มและแก้ข้อมูลสมาชิกบันทึกในประวัติการแก้ไข (ผู้ทำ = `loga:<ชื่อผู้ใช้>`)

@@ -1180,3 +1180,138 @@ t('กุญแจ POS: ออกจากหลังบ้าน (แสดง
   const audit = await mods.db.one("SELECT count(*)::int AS n FROM audit_logs WHERE action IN ('issue_pos_key','revoke_pos_key') AND entity_id = 'HL02'");
   assert.equal(audit.n, 2);
 });
+
+// ---------- ชั้นแปลง API แบบ LOGA (/api/loga/...) ----------
+const form = async (path, params, headers = {}) => {
+  const res = await fetch(base + '/api/loga/' + path, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers }, body: new URLSearchParams(params).toString() });
+  assert.equal(res.status, 200);
+  return res.json();
+};
+const md5 = (s) => crypto.createHash('md5').update(s).digest('hex');
+
+t('LOGA: สร้างบัญชีจากหลังบ้าน → main/login (MD5 + uuid) → token ใช้ได้กับ uuid เดิมเท่านั้น', async () => {
+  const adm = { 'x-dev-staff': 'admin' };
+  assert.equal((await call('POST', '/api/admin/branches/HL01/loga-accounts', { user: 'pos1' }, { 'x-dev-staff': 'S002' })).status, 403);
+  const made = await call('POST', '/api/admin/branches/HL01/loga-accounts', { user: 'POS1', name: 'เครื่องหน้าร้าน', position: 'manager' }, adm);
+  assert.equal(made.status, 200, JSON.stringify(made.data));
+  assert.equal(made.data.passwordMd5, md5(made.data.password));
+  assert.equal((await call('POST', '/api/admin/branches/HL01/loga-accounts', { user: 'pos1' }, adm)).status, 409);
+  await call('POST', '/api/admin/branches/HL01/loga-accounts', { user: 'cashier1' }, adm).then((r) => { globalThis.__logaCashier = r.data.password; });
+  const fail = await form('main/login', { user: 'pos1', pass: md5('wrong'), uuid: 'dev-1' });
+  assert.equal(fail.code, 401);
+  const ok = await form('main/login', { user: 'pos1', pass: md5(made.data.password), uuid: 'dev-1' });
+  assert.equal(ok.code, 200, JSON.stringify(ok));
+  assert.equal(ok.mid, 'humlai'); assert.equal(ok.store_id, 'HL01'); assert.equal(ok.position, 'manager'); assert.equal(ok.name, 'เครื่องหน้าร้าน');
+  globalThis.__loga = { token: ok.token, uuid: 'dev-1' };
+  // รหัสผ่านตรง ๆ ก็เข้าได้ (แปลงเป็น MD5 ให้) · JSON ก็ได้
+  const json = await (await fetch(base + '/api/loga/main/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user: 'pos1', pass: made.data.password, uuid: 'x' }) })).json();
+  assert.equal(json.code, 200);
+  assert.equal((await form('main/get_customer_info', { cuid: '0812345678', token: ok.token, uuid: 'other-device' })).code, 401);
+  assert.equal((await form('main/get_customer_info', { cuid: '0812345678', token: 'bad', uuid: 'dev-1' })).code, 401);
+});
+
+t('LOGA: get_customer_info ด้วยเบอร์/เลขสมาชิก ได้ฟิลด์ตาม LOGA · card_id ของแบรนด์อื่นใช้ไม่ได้', async () => {
+  const L = globalThis.__loga;
+  const a = await form('main/get_customer_info', { cuid: '0812345678', card_id: 'humlai', ...L });
+  assert.equal(a.code, 200, JSON.stringify(a));
+  assert.equal(a.uid, 'MB-0012845');
+  for (const k of ['pcard_id', 'name', 'fname', 'lname', 'tel', 'mail', 'address', 'gender', 'birthday', 'social', 'level', 'level_text', 'credits', 'ss_id', 'card_id', 'created', 'create_by', 'updated', 'expired', 'status', 'mid', 'card_type', 'pcard_no', 'point', 'history']) assert.ok(k in a, k);
+  assert.ok('now' in a.point && 'expiring' in a.point);
+  assert.match(a.tel, /^\*\*\*-\*\*\*-\d{4}$/);
+  const b = await form('main/get_customer_info', { cuid: '12845', ...L });
+  assert.equal(b.uid, 'MB-0012845');
+  assert.equal((await form('main/get_customer_info', { cuid: '0800000001', ...L })).code, 404);
+  assert.equal((await form('main/get_customer_info', { cuid: '0812345678', card_id: 'NR', ...L })).code, 400);
+  // GET + Bearer ก็ได้
+  const g = await (await fetch(base + '/api/loga/main/get_customer_info?cuid=MB-0012845&uuid=dev-1', { headers: { authorization: 'Bearer ' + L.token } })).json();
+  assert.equal(g.uid, 'MB-0012845');
+  // X-Api-Key ของเครื่อง POS ใช้แทน token ได้
+  assert.equal((await form('main/get_customer_info', { cuid: 'MB-0012845' }, posHL01)).uid, 'MB-0012845');
+});
+
+t('LOGA: add_customer_point กันเลขอ้างอิงซ้ำ · แทนที่ได้ · บิลที่ POS ส่งแล้วไม่ได้แต้มซ้ำ · use_customer_point ตัด/แทนที่/แต้มไม่พอ', async () => {
+  const L = globalThis.__loga;
+  const bal = async () => (await form('main/get_customer_info', { cuid: 'MB-0012845', ...L })).point.now;
+  const b0 = await bal();
+  const add = await form('points/add_customer_point', { cuid: 'MB-0012845', point: 30, cost: 300, reference: 'LG-1', remark: 'ทดสอบ', ...L });
+  assert.equal(add.code, 200, JSON.stringify(add));
+  assert.equal(add.point_added, 30); assert.equal(add.point.now, b0 + 30);
+  const dup = await form('points/add_customer_point', { cuid: 'MB-0012845', point: 30, reference: 'LG-1', ...L });
+  assert.equal(dup.code, 409); assert.equal(dup.duplicate, 1);
+  const rep = await form('points/add_customer_point', { cuid: 'MB-0012845', point: 10, cost: 100, reference: 'LG-1', replace_duplicate: 1, ...L });
+  assert.equal(rep.code, 200, JSON.stringify(rep));
+  assert.equal(rep.point.now, b0 + 10);
+  const bill = await mods.db.one("SELECT total, points_earned FROM sales_transactions WHERE branch_id = 'HL01' AND pos_bill_id = 'LG-1'");
+  assert.equal(Number(bill.total), 100); assert.equal(bill.points_earned, 10);
+  // POS ส่งบิลเดียวกันเข้ามาทีหลัง → ซ้ำ ไม่ได้แต้ม
+  const pos = await call('POST', '/api/pos/transactions', { posBillId: 'LG-1', memberId: 'MB-0012845', items: [{ id: 'h1', name: 'x', price: 100, qty: 1 }] }, posHL01);
+  assert.equal(pos.data.duplicate, true);
+  // บิลจาก POS ก่อน → LOGA เพิ่มแต้มเลขเดียวกันไม่ได้
+  await call('POST', '/api/pos/transactions', { posBillId: 'LG-2', memberId: 'MB-0012845', items: [{ id: 'h1', name: 'x', price: 100, qty: 1 }] }, posHL01);
+  const b1 = await bal();
+  assert.equal((await form('points/add_customer_point', { cuid: 'MB-0012845', point: 5, reference: 'LG-2', replace_duplicate: 1, ...L })).code, 409);
+  // ไม่ส่ง point → คิดจาก cost ตามกฎแต้ม
+  const rule = await mods.db.one("SELECT * FROM earn_rules WHERE brand_id = 'humlai' AND effective_to IS NULL");
+  const byCost = await form('points/add_customer_point', { cuid: 'MB-0012845', cost: 250, reference: 'LG-3', ...L });
+  assert.equal(byCost.point_added, Math.floor(250 / Number(rule.baht_per_unit)) * rule.points_per_unit);
+  const b2 = b1 + byCost.point_added;
+  assert.equal(await bal(), b2);
+
+  const use = await form('points/use_customer_point', { cuid: 'MB-0012845', point: 7, reference: 'U-1', remark: 'แลกของที่ร้าน', ...L });
+  assert.equal(use.code, 200, JSON.stringify(use)); assert.equal(use.point.now, b2 - 7);
+  assert.equal((await form('points/use_customer_point', { cuid: 'MB-0012845', point: 7, reference: 'U-1', ...L })).code, 409);
+  const use2 = await form('points/use_customer_point', { cuid: 'MB-0012845', point: 3, reference: 'U-1', replace_duplicate: 'true', ...L });
+  assert.equal(use2.code, 200, JSON.stringify(use2)); assert.equal(use2.point.now, b2 - 3);
+  assert.equal((await form('points/use_customer_point', { cuid: 'MB-0012845', point: 999999, ...L })).code, 409);
+  // ตรวจเลขอ้างอิงที่ใช้แล้ว
+  const chk = await form('activities/check_ref_code', { ref_code: 'LG-1', ...L });
+  assert.equal(chk.type, 'reference'); assert.equal(chk.valid, 0); assert.equal(chk.amount, 10);
+  // ประวัติและบันทึกการกระทำ
+  const info = await form('main/get_customer_info', { cuid: 'MB-0012845', ...L });
+  assert.ok(info.history.some((h) => h.amount === -3));
+  assert.ok((await mods.db.one("SELECT count(*)::int AS n FROM audit_logs WHERE action IN ('loga_add_point','loga_use_point')")).n >= 5);
+});
+
+t('LOGA: แลกรางวัลด้วย pp_id · กิจกรรม · ตรวจรหัสคูปอง/โค้ด', async () => {
+  const L = globalThis.__loga;
+  const list = await form('activities/get_activity_detail', L);
+  assert.equal(list.code, 200, JSON.stringify(list));
+  const rw = list.activities.find((a) => a.type === 'reward' && a.status === 'open' && (a.remaining === null || a.remaining > 0));
+  assert.ok(rw);
+  assert.equal((await form('activities/get_activity_detail', { activity_id: rw.activity_id, ...L })).activity.name, rw.name);
+  await form('points/add_customer_point', { cuid: 'MB-0012845', point: rw.point, reference: 'FOR-RW', ...L });
+  const before = (await form('main/get_customer_info', { cuid: 'MB-0012845', ...L })).point.now;
+  assert.equal((await form('points/use_customer_point', { cuid: 'MB-0012845', pp_id: rw.pp_id, point: rw.point + 1, ...L })).code, 400);
+  const red = await form('points/use_customer_point', { cuid: 'MB-0012845', pp_id: rw.pp_id, reference: 'RW-1', ...L });
+  assert.equal(red.code, 200, JSON.stringify(red));
+  assert.equal(red.point.now, before - rw.point);
+  assert.equal((await form('points/use_customer_point', { cuid: 'MB-0012845', pp_id: rw.pp_id, reference: 'RW-1', ...L })).code, 409);
+  // คูปองจากการแลกถูกใช้ที่ร้านทันที ไม่ค้างในบัตร
+  const c = await form('activities/check_ref_code', { ref_code: red.coupon_code, ...L });
+  assert.equal(c.type, 'coupon'); assert.equal(c.status, 'used'); assert.equal(c.used_store_id, 'HL01'); assert.equal(c.valid, 0);
+  const promo = await form('activities/check_ref_code', { ref_code: 'newmenu', ...L });
+  assert.equal(promo.type, 'promo_code');
+  assert.equal((await form('activities/check_ref_code', { ref_code: 'NOPE-123', ...L })).status, 'not_found');
+});
+
+t('LOGA: set_customer_profile ตั้งระดับขั้นต่ำ (เฉพาะ manager) → ระดับใน POS/LIFF/หลังบ้านเปลี่ยนตาม · 1 = กลับไปคิดตามแต้ม', async () => {
+  const L = globalThis.__loga;
+  const cashier = await form('main/login', { user: 'cashier1', pass: md5(globalThis.__logaCashier), uuid: 'c-1' });
+  assert.equal(cashier.position, 'cashier');
+  assert.equal((await form('main/set_customer_profile', { cuid: '0899999999', level: 3, token: cashier.token, uuid: 'c-1' })).code, 403);
+  const cur = await form('main/get_customer_info', { cuid: '0899999999', ...L });
+  assert.equal(cur.level_text, 'Silver');
+  const up = await form('main/set_customer_profile', { cuid: '0899999999', level: 'PLATINUM', mail: 'A@Example.com', gender: 'หญิง', birthday: '15/08/2533', ...L });
+  assert.equal(up.code, 200, JSON.stringify(up));
+  assert.equal(up.level_text, 'Platinum'); assert.equal(up.level_fixed, 3);
+  assert.equal(up.mail, 'a@example.com'); assert.equal(up.gender, 'female');
+  assert.deepEqual(up.birthday, { day: '15', month: '08', year: '1990' });
+  assert.equal((await call('GET', '/api/liff/me', undefined, asUser)).data.wallets.humlai.tier.name, 'PLATINUM');
+  const adm = { 'x-dev-staff': 'admin' };
+  const rows = (await call('GET', '/api/admin/members?brand=humlai&tier=PLATINUM&size=100', undefined, adm)).data.rows;
+  assert.ok(rows.some((m) => m.phone.endsWith('9999')));
+  assert.equal((await form('main/set_customer_profile', { cuid: '0899999999', level: 'VIP', ...L })).code, 400);
+  const back = await form('main/set_customer_profile', { cuid: '0899999999', level: 1, ...L });
+  assert.equal(back.level_text, 'Silver'); assert.equal(back.level_fixed, 0);
+  assert.equal((await form('main/set_customer_profile', { cuid: '0899999999', ...L })).code, 400);
+});

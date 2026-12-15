@@ -8,8 +8,9 @@ import * as core from '../services/core.js';
 import { queueMessage } from '../services/line.js';
 import * as rm from '../services/richmenu.js';
 import { nextRound, roundAudience } from '../services/rounds.js';
-import { TIER_KEYS, tierSql } from '../util.js';
+import { TIER_KEYS, tierSql, tierFloorSql } from '../util.js';
 import { COUPON_SQL, couponView } from './liff.js';
+import { logaPassHash } from './loga.js';
 
 const actor = (s) => ({ type: 'staff', id: s.id, name: s.name });
 const RM_COLS = 'id, brand_id, layout, actions, chat_bar, width, height, octet_length(data)::int AS size, is_active, created_by, created_at, installed_at';
@@ -283,6 +284,7 @@ const MEMBER_SCOPE = core.MEMBER_SCOPE;
 const MEMBER_COLS = `m.id, m.full_name, m.phone, m.created_at, m.home_branch_id, m.birth_date,
   COALESCE((SELECT balance FROM wallets w WHERE w.member_id = m.id AND w.brand_id = $1), 0)::int AS points,
   COALESCE((SELECT sum(points) FROM point_ledger l WHERE l.member_id = m.id AND l.brand_id = $1 AND l.points > 0 AND l.entry_type NOT IN ('merge', 'refund') AND l.created_at > now() - interval '365 days'), 0)::int AS earned,
+  (SELECT tier FROM member_tier_overrides o WHERE o.member_id = m.id AND o.brand_id = $1) AS tier_floor,
   (SELECT note FROM member_notes n WHERE n.member_id = m.id AND n.brand_id = $1) AS note,
   (SELECT picture_url FROM member_line_identities i WHERE i.member_id = m.id ORDER BY linked_at DESC LIMIT 1) AS picture,
   GREATEST((SELECT max(paid_at) FROM sales_transactions st WHERE st.member_id = m.id AND st.brand_id = $1),
@@ -426,9 +428,10 @@ export default function (r) {
     if (sp.get('branch')) { args.push(sp.get('branch')); where.push(`m.home_branch_id = $${args.length}`); }
     if (sp.get('tag')) where.push(await tagCond(brand, parseInt(sp.get('tag'), 10), args));
     const tier = sp.get('tier');
-    const tierCond = TIER_KEYS.includes(tier) ? `${tierSql(rule, 'earned')} = '${tier}'` : 'true';
+    const tierExpr = tierSql(rule, `GREATEST(earned, ${tierFloorSql(rule, 'tier_floor')})`);
+    const tierCond = TIER_KEYS.includes(tier) ? `${tierExpr} = '${tier}'` : 'true';
     const rows = await q(`WITH base AS (SELECT ${MEMBER_COLS} FROM members m WHERE m.status = 'active' AND ${MEMBER_SCOPE}${where.length ? ' AND ' + where.join(' AND ') : ''})
-      SELECT *, ${tierSql(rule, 'earned')} AS tier, count(*) OVER()::int AS total FROM base WHERE ${tierCond} ORDER BY created_at DESC LIMIT ${size} OFFSET ${(page - 1) * size}`, args);
+      SELECT *, ${tierExpr} AS tier, count(*) OVER()::int AS total FROM base WHERE ${tierCond} ORDER BY created_at DESC LIMIT ${size} OFFSET ${(page - 1) * size}`, args);
     const tags = await tagsOf(brand, rows.map((r) => r.id));
     if (all) await core.audit({ q, one }, actor(s), 'export_members', { type: 'brand', id: brand }, 'ดาวน์โหลดรายชื่อสมาชิก ' + rows.length + ' คน');
     return { total: rows[0] ? rows[0].total : 0, page, size, rows: rows.map((m) => ({ ...m, total: undefined, phone: s.fullPii ? m.phone : maskPhone(m.phone),
@@ -892,6 +895,46 @@ export default function (r) {
       if (!t) throw notFound();
       await core.audit(db, actor(s), 'revoke_pos_key', { type: 'branch', id: br.id }, br.name + ' · ' + t.id, t, null);
       return { deleted: t.id };
+    });
+  });
+  // บัญชีเข้าสู่ระบบแบบ LOGA (main/login) ของสาขา: สร้าง (รหัสผ่านแสดงครั้งเดียว) / ตั้งรหัสใหม่ / ลบ
+  const LOGA_COLS = 'id, name, position, branch_id, is_active, created_at, created_by, last_login_at';
+  const logaPass = () => crypto.randomBytes(9).toString('base64url');
+  r.get('/api/admin/branches/:id/loga-accounts', async (req, _b, _u, p) => {
+    await posKeyBranch(req, p.id);
+    return q('SELECT ' + LOGA_COLS + ' FROM loga_accounts WHERE branch_id = $1 ORDER BY created_at DESC', [p.id]);
+  });
+  r.post('/api/admin/branches/:id/loga-accounts', async (req, b, _u, p) => {
+    const { s, br } = await posKeyBranch(req, p.id);
+    const user = String(b.user || '').trim().toLowerCase();
+    if (!/^[a-z0-9._-]{3,40}$/.test(user)) throw bad('user_invalid', 'ชื่อผู้ใช้ 3-40 ตัว ใช้ a-z 0-9 . _ - เท่านั้น');
+    const position = b.position === 'manager' ? 'manager' : 'cashier';
+    const password = logaPass();
+    return tx(async (db) => {
+      const a = await db.one(`INSERT INTO loga_accounts (id, name, position, branch_id, pass_hash, created_by) VALUES ($1,$2,$3,$4,$5,$6)
+        ON CONFLICT (id) DO NOTHING RETURNING ${LOGA_COLS}`, [user, String(b.name || '').trim().slice(0, 100) || user, position, br.id, logaPassHash(password), s.id]);
+      if (!a) throw conflict('user_taken', 'ชื่อผู้ใช้นี้มีแล้ว');
+      await core.audit(db, actor(s), 'create_loga_account', { type: 'branch', id: br.id }, br.name + ' · ' + user + ' (' + position + ')');
+      return { account: a, password, passwordMd5: crypto.createHash('md5').update(password).digest('hex') };
+    });
+  });
+  r.post('/api/admin/branches/:id/loga-accounts/:uid/password', async (req, _b, _u, p) => {
+    const { s, br } = await posKeyBranch(req, p.id);
+    const password = logaPass();
+    return tx(async (db) => {
+      const a = await db.one('UPDATE loga_accounts SET pass_hash = $3, is_active = true WHERE id = $1 AND branch_id = $2 RETURNING ' + LOGA_COLS, [p.uid, br.id, logaPassHash(password)]);
+      if (!a) throw notFound();
+      await core.audit(db, actor(s), 'reset_loga_password', { type: 'branch', id: br.id }, br.name + ' · ' + a.id);
+      return { account: a, password, passwordMd5: crypto.createHash('md5').update(password).digest('hex') };
+    });
+  });
+  r.del('/api/admin/branches/:id/loga-accounts/:uid', async (req, _b, _u, p) => {
+    const { s, br } = await posKeyBranch(req, p.id);
+    return tx(async (db) => {
+      const a = await db.one('DELETE FROM loga_accounts WHERE id = $1 AND branch_id = $2 RETURNING ' + LOGA_COLS, [p.uid, br.id]);
+      if (!a) throw notFound();
+      await core.audit(db, actor(s), 'delete_loga_account', { type: 'branch', id: br.id }, br.name + ' · ' + a.id, a, null);
+      return { deleted: a.id };
     });
   });
   r.post('/api/admin/branches', async (req, b) => {

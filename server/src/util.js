@@ -104,6 +104,17 @@ export function tierOf(rule, earned12m) {
   return { name: 'SILVER', next: 'Gold', need: rule.gold_at - earned12m, at: earned12m, max: rule.gold_at };
 }
 export const TIER_KEYS = ['SILVER', 'GOLD', 'PLATINUM', 'DIAMOND'];
+// ระดับขั้นต่ำที่ตั้งเอง (member_tier_overrides) → แต้ม 12 เดือนขั้นต่ำของระดับนั้นตามกฎปัจจุบัน
+// ใช้ GREATEST(แต้มจริง, ขั้นต่ำ) คิดระดับ จึงได้ระดับที่สูงกว่าเสมอ · Diamond ตอนกฎไม่มี Diamond = Platinum
+export function tierFloor(rule, tier) {
+  if (!rule || !tier) return 0;
+  const n = (v) => Math.max(0, parseInt(v, 10) || 0);
+  return tier === 'DIAMOND' ? n(rule.diamond_at || rule.platinum_at) : tier === 'PLATINUM' ? n(rule.platinum_at) : tier === 'GOLD' ? n(rule.gold_at) : 0;
+}
+export function tierFloorSql(rule, col) {
+  if (!rule) return '0';
+  return `CASE ${col} WHEN 'DIAMOND' THEN ${tierFloor(rule, 'DIAMOND')} WHEN 'PLATINUM' THEN ${tierFloor(rule, 'PLATINUM')} WHEN 'GOLD' THEN ${tierFloor(rule, 'GOLD')} ELSE 0 END`;
+}
 // SQL ระดับสมาชิกจากคอลัมน์แต้ม 12 เดือน (ค่าเกณฑ์เป็นตัวเลขจากกฎ จึงต่อเป็นข้อความได้)
 export function tierSql(rule, col) {
   if (!rule) return "'SILVER'";
