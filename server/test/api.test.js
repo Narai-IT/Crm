@@ -1332,3 +1332,45 @@ t('LOGA: ใช้ /api/<คำสั่ง> ตรง ๆ ได้ · ที�
   assert.equal((await (await fetch(base + '/api/activities/get_activity_detail?token=' + L.token + '&uuid=' + L.uuid)).json()).code, 200);
   assert.equal((await fetch(base + '/api/pos//whoami')).status, 404);
 });
+
+t('ย้ายสมาชิกจาก LOGA (CSV): อ่านหัวตารางไทย · สร้างใหม่/เติมของเดิม · ย้ายแต้มไม่นับระดับ · รันซ้ำไม่ได้แต้มซ้ำ', async () => {
+  const imp = await import('../scripts/import-loga.js');
+  const csv = '﻿รหัสสมาชิก,ชื่อ,นามสกุล,เบอร์โทร,แต้มคงเหลือ,วันเกิด,อีเมล,เพศ,ระดับ\r\n' +
+    'L001,สมใจ,ทดสอบ,081-555-0001,"1,200",15/08/2533,SJ@Example.com,หญิง,Gold\r\n' +
+    'L002,"มานะ, จริงใจ",,66815550002,0,,,ชาย,Silver\r\n' +
+    'L003,ซ้ำ,,0815550001,5,,,,\r\n' +
+    'L004,ไม่มีเบอร์,,,10,,,,\r\n' +
+    'L005,ลูกค้าเดิม,,0812345678,40,32/13/2533,,,\r\n';
+  const [header, ...rows] = imp.parseCsv(csv);
+  const cols = imp.mapHeader(header);
+  for (const f of ['uid', 'fname', 'lname', 'phone', 'points', 'birthday', 'email', 'gender', 'level']) assert.ok(f in cols, f);
+  const recs = imp.readRows(rows, cols);
+  assert.equal(recs[0].phone, '0815550001'); assert.equal(recs[0].points, 1200); assert.equal(recs[0].birthday, '1990-08-15');
+  assert.equal(recs[0].name, 'สมใจ ทดสอบ'); assert.equal(recs[0].email, 'sj@example.com'); assert.equal(recs[0].level, 'GOLD');
+  assert.equal(recs[1].phone, '0815550002'); assert.equal(recs[1].name, 'มานะ, จริงใจ'); assert.equal(recs[1].level, null);
+  assert.match(recs[2].skip, /ซ้ำ/); assert.match(recs[3].skip, /ไม่มีเบอร์/);
+  assert.equal(recs[4].birthday, null); assert.ok(recs[4].warn.length);
+
+  const db = mods.db;
+  const old = await db.one("SELECT id FROM members WHERE phone = '0812345678'");
+  const bal = async (id) => (await db.one("SELECT balance FROM wallets WHERE member_id = $1 AND brand_id = 'humlai'", [id]))?.balance ?? 0;
+  const oldBal = await bal(old.id);
+  const tierBefore = (await call('GET', '/api/liff/me', undefined, asUser)).data;
+  const sum = await db.tx((x) => imp.importRows(x, recs, { brandId: 'humlai', branchId: 'HL01', keepLevel: true }));
+  assert.equal(sum.created, 2); assert.equal(sum.existing, 1); assert.equal(sum.skipped, 2); assert.equal(sum.points, 1240); assert.equal(sum.levels, 1);
+  const a = await db.one("SELECT * FROM members WHERE phone = '0815550001'");
+  assert.equal(a.full_name, 'สมใจ ทดสอบ'); assert.equal(a.gender, 'female'); assert.equal(a.home_branch_id, 'HL01'); assert.equal(a.privacy_version, 'loga-import');
+  assert.equal(await bal(a.id), 1200);
+  assert.equal(await bal(old.id), oldBal + 40);
+  // ไม่ได้แต้ม/คูปองต้อนรับ · แต้มที่ย้ายไม่นับเป็นแต้มสะสม 12 เดือน · ระดับจาก --keep-level
+  assert.equal((await db.one("SELECT count(*)::int AS n FROM member_coupons WHERE member_id = $1", [a.id])).n, 0);
+  const w = (await (await import('../src/services/core.js')).walletsOf(db, a.id)).humlai;
+  assert.equal(w.earned12m, 0); assert.equal(w.tier.name, 'GOLD');
+  // รันซ้ำ: ไม่สร้างซ้ำ ไม่ได้แต้มซ้ำ
+  const again = await db.tx((x) => imp.importRows(x, imp.readRows(rows, cols), { brandId: 'humlai', branchId: 'HL01', keepLevel: false }));
+  assert.equal(again.created, 0); assert.equal(again.existing, 3); assert.equal(again.points, 0); assert.equal(again.already, 2);
+  assert.equal(await bal(a.id), 1200);
+  // หา get_customer_info แบบ LOGA ได้ด้วยเบอร์เดิม
+  assert.equal((await (await fetch(base + '/api/main/get_customer_info?cuid=0815550001', { headers: posHL01 })).json()).point.now, 1200);
+  assert.ok(tierBefore);
+});

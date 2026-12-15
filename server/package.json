@@ -15,6 +15,7 @@
     "db:reset": "node --env-file=.env scripts/migrate.js --reset && node --env-file=.env scripts/seed.js",
     "db:clear-demo": "node --env-file=.env scripts/clear-demo.js",
     "db:clear-points": "node --env-file=.env scripts/clear-points.js",
+    "db:import-loga": "node --env-file=.env scripts/import-loga.js",
     "test": "node --env-file=.env --test test/*.test.js"
   },
   "dependencies": {
