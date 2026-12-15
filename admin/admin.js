@@ -842,7 +842,7 @@
   function logaPanel(e) {
     const n = e.newPw;
     const POS_TXT = { cashier: 'แคชเชียร์', manager: 'ผู้จัดการ (เปลี่ยนระดับ/ข้อมูลสมาชิกได้)' };
-    return '<p class="muted" style="margin:0">ระบบที่เคยต่อกับ LOGA เปลี่ยนที่อยู่ API เป็น <code>' + esc(location.origin) + '/api/loga/</code> แล้วเข้าสู่ระบบ (main/login) ด้วยบัญชีด้านล่าง · ทำงานในนามสาขา ' + esc(e.id) + '</p>' +
+    return '<p class="muted" style="margin:0">ระบบที่เคยต่อกับ LOGA เปลี่ยนที่อยู่ API เป็น <code>' + esc(location.origin) + '/api/</code> แล้วเข้าสู่ระบบ (main/login) ด้วยบัญชีด้านล่าง · ทำงานในนามสาขา ' + esc(e.id) + '</p>' +
       (n ? '<div class="keybox"><code id="pos-key" style="white-space:pre-wrap">user: ' + esc(n.user) + '\npass: ' + esc(n.password) + '\nMD5: ' + esc(n.md5) + '</code><button type="button" class="btn" data-a="copyPosKey">📋 คัดลอก</button></div>' +
         '<div class="keywarn">⚠️ รหัสผ่านแสดง <b>ครั้งเดียว</b> · ช่อง pass ของ LOGA ส่งเป็น MD5 · ห้ามส่งในแชท/LINE</div>' : '') +
       (e.list.length ? '<div class="wrap"><table class="tbl"><thead><tr><th>ชื่อผู้ใช้</th><th>ชื่อ</th><th>สิทธิ์</th><th>สร้างเมื่อ</th><th>เข้าล่าสุด</th><th></th></tr></thead><tbody>' +

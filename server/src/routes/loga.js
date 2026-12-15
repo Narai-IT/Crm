@@ -1,4 +1,4 @@
-// ชั้นแปลง API แบบ LOGA: ระบบที่เคยต่อกับ LOGA เปลี่ยน URL มาที่ /api/loga/<กลุ่ม>/<คำสั่ง> ได้เลย ชื่อ endpoint และชื่อฟิลด์ตาม LOGA
+// ชั้นแปลง API แบบ LOGA: ระบบที่เคยต่อกับ LOGA เปลี่ยน URL มาที่ /api/<กลุ่ม>/<คำสั่ง> (หรือ /api/loga/...) ได้เลย ชื่อ endpoint และชื่อฟิลด์ตาม LOGA
 // ทุกคำสั่งทำงานบนข้อมูลชุดเดียวกับ /api/pos (แต้ม คูปอง บิล) จึงไม่มีข้อมูลสองชุด
 //   main/login · main/get_customer_info · main/set_customer_profile
 //   points/add_customer_point · points/use_customer_point
@@ -17,6 +17,10 @@ export const LOGA_OK = 200;
 const okBody = (data) => ({ code: LOGA_OK, msg: 'success', ...data });
 const errBody = (code, msg, extra) => ({ code, msg, ...(extra || {}) });
 
+const ENDPOINTS = ['main/login', 'main/get_customer_info', 'main/set_customer_profile', 'points/add_customer_point',
+  'points/use_customer_point', 'activities/get_activity_detail', 'activities/check_ref_code'];
+// path ของชั้นแปลง LOGA (ใช้ตัดสินว่ารับ form/multipart และรวม / ซ้ำใน URL ได้)
+export const isLogaPath = (path) => /^\/api\/?$|^\/api\/loga(\/|$)|^\/api\/(main|points|activities)\//.test(path);
 export const LEVELS = { SILVER: 1, GOLD: 2, PLATINUM: 3, DIAMOND: 4 };
 const LEVEL_TEXT = { SILVER: 'Silver', GOLD: 'Gold', PLATINUM: 'Platinum', DIAMOND: 'Diamond' };
 const TOKEN_TTL = 30 * 86400;
@@ -206,9 +210,13 @@ export default function (r) {
         return errBody(500, 'เกิดข้อผิดพลาดในระบบ');
       }
     };
-    r.post('/api/loga/' + path, h, summary);
-    r.get('/api/loga/' + path, h, summary);
+    // ใช้ได้ทั้ง /api/<กลุ่ม>/<คำสั่ง> (ที่อยู่หลัก) และ /api/loga/<กลุ่ม>/<คำสั่ง> (แบบเดิม)
+    for (const pre of ['/api/', '/api/loga/']) { r.post(pre + path, h, summary); r.get(pre + path, h, summary); }
   };
+
+  // ที่อยู่หลัก (/api/loga/) เปิดในเบราว์เซอร์หรือใช้ทดสอบว่าเชื่อมถึง: บอกรายการ endpoint
+  const index = async () => okBody({ service: 'CRM · API แบบ LOGA', endpoints: ENDPOINTS.map((e) => '/api/' + e) });
+  for (const p of ['/api', '/api/loga']) { r.get(p, index); r.post(p, index); }
 
   // ---------- 01 main/login ----------
   const fails = new Map();   // กันเดารหัสผ่าน: ผิด 10 ครั้งใน 10 นาที ล็อกชื่อผู้ใช้นั้น 10 นาที

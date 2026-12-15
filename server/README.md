@@ -94,7 +94,7 @@ server/
 | หน้าร้าน | `X-Api-Key` ของเครื่อง (ผูกกับสาขา) | `POST /api/pos/members/resolve` · `POST /api/pos/transactions` (เลขบิลกันซ้ำ) · `POST /api/pos/refunds` · `POST /api/pos/point-requests` · `GET /api/pos/bills` |
 | หลังบ้าน (หน้าเว็บ `/admin/`) | `POST /api/admin/login` → `Authorization: Bearer <token>` | dashboard · members · point-adjustments (+approve/reject) · earn-rules · rewards · coupon-templates · coupon-images · members/:id/coupons · campaigns (+preview) · branches · staff · audit-logs · line-channels |
 | LINE | `X-Line-Signature` | `POST /webhooks/line/{narai|wakame|humlai}` |
-| แบบ LOGA (ระบบที่เคยต่อ LOGA) | `main/login` → `token` + `uuid` เดิม (หรือ `X-Api-Key` ของเครื่อง POS) | `/api/loga/main/login` · `main/get_customer_info` · `main/set_customer_profile` · `points/add_customer_point` · `points/use_customer_point` · `activities/get_activity_detail` · `activities/check_ref_code` (ดูหัวข้อด้านล่าง) |
+| แบบ LOGA (ระบบที่เคยต่อ LOGA) | `main/login` → `token` + `uuid` เดิม (หรือ `X-Api-Key` ของเครื่อง POS) | `/api/main/login` · `main/get_customer_info` · `main/set_customer_profile` · `points/add_customer_point` · `points/use_customer_point` · `activities/get_activity_detail` · `activities/check_ref_code` (ดูหัวข้อด้านล่าง) |
 
 ตัวอย่างเรียกจาก POS:
 
@@ -116,9 +116,9 @@ curl -X POST http://localhost:3000/api/pos/transactions \
 6. ใช้ PostgreSQL แบบ managed (เช่น Cloud SQL / RDS / Supabase ใน region กรุงเทพหรือสิงคโปร์) เปิด backup อัตโนมัติ
 7. หน้า LIFF จริงอยู่ที่ `/liff/` (โฟลเดอร์ `liff/`) ใช้ `liff.getIDToken()` เป็น Bearer token · ขั้นตอนตั้งค่าทั้งหมดอยู่ใน [docs/LINE-SETUP.md](../docs/LINE-SETUP.md)
 
-## API แบบ LOGA (`/api/loga/...`)
+## API แบบ LOGA (`/api/main/...`, `/api/points/...`, `/api/activities/...`)
 
-ชั้นแปลงให้ระบบที่เคยต่อกับ LOGA เปลี่ยนที่อยู่ API มาที่ CRM ได้ ชื่อ endpoint และชื่อฟิลด์ตาม LOGA ทำงานบนข้อมูลชุดเดียวกับ `/api/pos` (แต้ม คูปอง บิล) โค้ดอยู่ที่ `src/routes/loga.js`
+ชั้นแปลงให้ระบบที่เคยต่อกับ LOGA เปลี่ยนที่อยู่ API เป็น `https://<โดเมน CRM>/api/` ได้ (ที่อยู่เดิม `/api/loga/...` ยังใช้ได้) · เปิด `/api/` จะได้รายการ endpoint ชื่อ endpoint และชื่อฟิลด์ตาม LOGA ทำงานบนข้อมูลชุดเดียวกับ `/api/pos` (แต้ม คูปอง บิล) โค้ดอยู่ที่ `src/routes/loga.js`
 
 - รับ `application/x-www-form-urlencoded`, `multipart/form-data` หรือ JSON · POST หรือ GET (ค่าใน query)
 - ตอบ HTTP 200 เสมอ · ผลอยู่ใน `code` (200 = สำเร็จ, 400/401/403/404/409/429/500 = ผิดพลาด) และ `msg` · รูปแบบคำตอบแก้ได้ที่ `okBody` / `errBody` ใน `loga.js`
