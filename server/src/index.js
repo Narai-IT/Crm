@@ -14,6 +14,7 @@ import admin from './routes/admin.js';
 import webhook from './routes/webhook.js';
 import dev from './routes/dev.js';
 import pub from './routes/public.js';
+import loga, { parseLogaBody } from './routes/loga.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const STATIC_ROOT = process.env.STATIC_ROOT || join(here, '..', '..', 'demo');
@@ -24,7 +25,7 @@ export function buildServer() {
   const r = createRouter();
   r.get('/api/health', async () => { await pool.query('SELECT 1'); return { ok: true, dev: DEV }; });
   r.get('/api/config', async () => ({ dev: DEV, liffId: process.env.LIFF_ID || null, requireOtp: REQUIRE_OTP }));
-  liff(r); pos(r); admin(r); webhook(r); pub(r);
+  liff(r); pos(r); admin(r); webhook(r); pub(r); loga(r);
   if (DEV) dev(r);
 
   return http.createServer(async (req, res) => {
@@ -58,7 +59,9 @@ export function buildServer() {
       if (!m) throw new HttpError(404, 'not_found', 'ไม่พบ endpoint');
       if (req.method !== 'GET') {
         raw = await readBody(req, path === '/api/admin/coupon-images' || path === '/api/admin/richmenus' || path === '/api/pos/menu' ? 4e6 : 1e6);
-        if (raw.length) { try { body = JSON.parse(raw.toString('utf8')); } catch { throw new HttpError(400, 'bad_json', 'JSON ไม่ถูกต้อง'); } }
+        // ชั้นแปลง LOGA รับได้ทั้ง JSON, form-urlencoded และ multipart (แบบที่ระบบเดิมของ LOGA ส่ง) · API อื่นรับ JSON อย่างเดียวเหมือนเดิม
+        if (path.startsWith('/api/loga/')) body = parseLogaBody(raw, req.headers['content-type']);
+        else if (raw.length) { try { body = JSON.parse(raw.toString('utf8')); } catch { throw new HttpError(400, 'bad_json', 'JSON ไม่ถูกต้อง'); } }
       }
       const [handler, summary] = m.handlers;
       const out = await handler(req, body, url, m.params, raw);
