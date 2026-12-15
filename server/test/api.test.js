@@ -1374,3 +1374,25 @@ t('ย้ายสมาชิกจาก LOGA (CSV): อ่านหัวต�
   assert.equal((await (await fetch(base + '/api/main/get_customer_info?cuid=0815550001', { headers: posHL01 })).json()).point.now, 1200);
   assert.ok(tierBefore);
 });
+
+t('LOGA: ใช้กุญแจ POS เป็น token ได้เลย (ไม่ต้อง login/uuid) · สิทธิ์ cashier · ยกเลิกกุญแจแล้วใช้ไม่ได้', async () => {
+  const adm = { 'x-dev-staff': 'admin' };
+  const k = await call('POST', '/api/admin/branches/HL01/pos-keys', { kind: 'pos' }, adm);
+  assert.equal(k.status, 200, JSON.stringify(k.data));
+  const key = k.data.key;
+  assert.ok(key);
+  const g = await (await fetch(base + '/api/main/get_customer_info?cuid=MB-0012845&token=' + encodeURIComponent(key))).json();
+  assert.equal(g.code, 200, JSON.stringify(g)); assert.equal(g.uid, 'MB-0012845');
+  const b = await (await fetch(base + '/api/activities/get_activity_detail', { headers: { authorization: 'Bearer ' + key } })).json();
+  assert.equal(b.code, 200);
+  // กุญแจ = สิทธิ์ cashier: แก้ระดับไม่ได้
+  assert.equal((await form('main/set_customer_profile', { cuid: 'MB-0012845', level: 3, token: key })).code, 403);
+  // เพิ่มแต้มบันทึกเป็นของสาขา HL01
+  const add = await form('points/add_customer_point', { cuid: 'MB-0012845', point: 1, reference: 'KEY-1', token: key });
+  assert.equal(add.code, 200, JSON.stringify(add));
+  assert.equal((await mods.db.one('SELECT branch_id FROM point_ledger WHERE id = $1', [Number(add.transaction_id)])).branch_id, 'HL01');
+  // ยกเลิกกุญแจแล้วใช้ไม่ได้
+  const tid = k.data.terminal.id;
+  assert.equal((await call('DELETE', '/api/admin/branches/HL01/pos-keys/' + encodeURIComponent(tid), undefined, adm)).status, 200);
+  assert.equal((await form('main/get_customer_info', { cuid: 'MB-0012845', token: key })).code, 401);
+});

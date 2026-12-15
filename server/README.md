@@ -95,7 +95,7 @@ server/
 | หน้าร้าน | `X-Api-Key` ของเครื่อง (ผูกกับสาขา) | `POST /api/pos/members/resolve` · `POST /api/pos/transactions` (เลขบิลกันซ้ำ) · `POST /api/pos/refunds` · `POST /api/pos/point-requests` · `GET /api/pos/bills` |
 | หลังบ้าน (หน้าเว็บ `/admin/`) | `POST /api/admin/login` → `Authorization: Bearer <token>` | dashboard · members · point-adjustments (+approve/reject) · earn-rules · rewards · coupon-templates · coupon-images · members/:id/coupons · campaigns (+preview) · branches · staff · audit-logs · line-channels |
 | LINE | `X-Line-Signature` | `POST /webhooks/line/{narai|wakame|humlai}` |
-| แบบ LOGA (ระบบที่เคยต่อ LOGA) | `main/login` → `token` + `uuid` เดิม (หรือ `X-Api-Key` ของเครื่อง POS) | `/api/main/login` · `main/get_customer_info` · `main/set_customer_profile` · `points/add_customer_point` · `points/use_customer_point` · `activities/get_activity_detail` · `activities/check_ref_code` (ดูหัวข้อด้านล่าง) |
+| แบบ LOGA (ระบบที่เคยต่อ LOGA) | กุญแจ POS ของสาขาในช่อง `token` (ไม่ต้อง login) หรือ `main/login` → `token` + `uuid` เดิม | `/api/main/login` · `main/get_customer_info` · `main/set_customer_profile` · `points/add_customer_point` · `points/use_customer_point` · `activities/get_activity_detail` · `activities/check_ref_code` (ดูหัวข้อด้านล่าง) |
 
 ตัวอย่างเรียกจาก POS:
 
@@ -123,6 +123,7 @@ curl -X POST http://localhost:3000/api/pos/transactions \
 
 - รับ `application/x-www-form-urlencoded`, `multipart/form-data` หรือ JSON · POST หรือ GET (ค่าใน query)
 - ตอบ HTTP 200 เสมอ · ผลอยู่ใน `code` (200 = สำเร็จ, 400/401/403/404/409/429/500 = ผิดพลาด) และ `msg` · รูปแบบคำตอบแก้ได้ที่ `okBody` / `errBody` ใน `loga.js`
+- ไม่ต้อง login: ใส่กุญแจ POS ของสาขา (หลังบ้าน › สาขา › 🔑 กุญแจ POS) ในช่อง `token` (หรือ `Authorization: Bearer` / `X-Api-Key`) ได้เลย ไม่ต้องส่ง `uuid` · สิทธิ์เท่า cashier · ยกเลิกกุญแจในหลังบ้านแล้วใช้ไม่ได้ทันที
 - บัญชีเข้าสู่ระบบ: หลังบ้าน › สาขา › 🔗 LOGA หรือ `node --env-file=.env scripts/manage.js loga-account HL01 hl01-pos1 manager` · `pass` ส่งเป็น MD5 ของรหัสผ่าน (ส่งรหัสตรง ๆ ก็ได้) · token อายุ 30 วัน ใช้ได้กับ `uuid` ที่ใช้ตอนเข้าสู่ระบบเท่านั้น · สิทธิ์ `cashier` ทำได้ทุกอย่างยกเว้น `set_customer_profile` (`manager`)
 - `card_id` = รหัสแบรนด์ (`humlai`) หรือตัวย่อ (`HL`) · ไม่ส่งก็ได้ · `cuid` / `pcard_id` = เลขสมาชิก (`MB-0012845` หรือ `12845`), เบอร์โทร หรือ QR บัตรสมาชิก (`QR.`)
 

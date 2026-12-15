@@ -4,11 +4,12 @@
 //   points/add_customer_point · points/use_customer_point
 //   activities/get_activity_detail · activities/check_ref_code
 // รับได้ทั้ง form-urlencoded, multipart และ JSON · POST หรือ GET (ค่าใน query) · ตอบ HTTP 200 เสมอ ผลอยู่ใน code / msg
-// ยืนยันสิทธิ์ด้วย token จาก main/login (ส่งใน token หรือ Authorization: Bearer) คู่กับ uuid เครื่องเดิม หรือใช้ X-Api-Key ของเครื่อง POS ก็ได้
+// ยืนยันสิทธิ์ด้วย token จาก main/login (ส่งใน token หรือ Authorization: Bearer) คู่กับ uuid เครื่องเดิม
+// หรือใช้กุญแจ POS ของสาขาแทน token ได้เลย (ในช่อง token, Authorization: Bearer หรือ X-Api-Key) ไม่ต้อง login
 import crypto from 'node:crypto';
 import { q, one, tx } from '../db.js';
 import { HttpError, bad, notFound, forbidden, conflict } from '../http.js';
-import { posTerminal } from '../auth.js';
+import { posTerminal, terminalByKey } from '../auth.js';
 import { hashPassword, checkPassword, signToken, verifyToken, readQrToken, readCouponQr, maskPhone, calcPoints, sha256 } from '../util.js';
 import * as core from '../services/core.js';
 
@@ -66,7 +67,12 @@ async function who(req, p) {
   const auth = String(req.headers.authorization || '');
   const tok = str(p.token, 2000) || (auth.startsWith('Bearer ') ? auth.slice(7).trim() : '');
   const v = tok ? verifyToken(tok) : null;
-  if (!v || !v.lg) throw new HttpError(401, 'token_invalid', 'token ไม่ถูกต้องหรือหมดอายุ เข้าสู่ระบบ (main/login) ใหม่');
+  if (!v || !v.lg) {
+    // กุญแจ POS ของสาขา (หลังบ้าน › สาขา › 🔑) ใส่ในช่อง token ได้เลย ไม่ต้อง main/login และไม่ต้องส่ง uuid
+    const t = tok ? await terminalByKey(tok) : null;
+    if (t) return { branchId: t.branchId, brandId: t.brandId, actor: t.terminalId, name: 'เครื่อง ' + t.terminalId, position: 'cashier' };
+    throw new HttpError(401, 'token_invalid', 'token ไม่ถูกต้องหรือหมดอายุ เข้าสู่ระบบ (main/login) ใหม่ หรือใช้กุญแจ POS ของสาขา');
+  }
   if (v.ud && str(p.uuid, 200) !== v.ud) throw new HttpError(401, 'uuid_mismatch', 'uuid ไม่ตรงกับเครื่องที่เข้าสู่ระบบ');
   const a = await one('SELECT a.*, b.brand_id, b.is_active AS branch_active FROM loga_accounts a JOIN branches b ON b.id = a.branch_id WHERE a.id = $1', [v.lg]);
   if (!a || !a.is_active || !a.branch_active || v.pv !== passVer(a.pass_hash)) throw new HttpError(401, 'token_invalid', 'บัญชีถูกปิดหรือเปลี่ยนรหัสผ่านแล้ว เข้าสู่ระบบใหม่');
