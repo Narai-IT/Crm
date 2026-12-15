@@ -17,6 +17,8 @@ export const LOGA_OK = 200;
 const okBody = (data) => ({ code: LOGA_OK, msg: 'success', ...data });
 const errBody = (code, msg, extra) => ({ code, msg, ...(extra || {}) });
 
+const ENDPOINTS = ['main/login', 'main/get_customer_info', 'main/set_customer_profile', 'points/add_customer_point',
+  'points/use_customer_point', 'activities/get_activity_detail', 'activities/check_ref_code'];
 export const LEVELS = { SILVER: 1, GOLD: 2, PLATINUM: 3, DIAMOND: 4 };
 const LEVEL_TEXT = { SILVER: 'Silver', GOLD: 'Gold', PLATINUM: 'Platinum', DIAMOND: 'Diamond' };
 const TOKEN_TTL = 30 * 86400;
@@ -209,6 +211,10 @@ export default function (r) {
     r.post('/api/loga/' + path, h, summary);
     r.get('/api/loga/' + path, h, summary);
   };
+
+  // ที่อยู่หลัก (/api/loga/) เปิดในเบราว์เซอร์หรือใช้ทดสอบว่าเชื่อมถึง: บอกรายการ endpoint
+  const index = async () => okBody({ service: 'CRM · API แบบ LOGA', endpoints: ENDPOINTS.map((e) => '/api/loga/' + e) });
+  r.get('/api/loga', index); r.post('/api/loga', index);
 
   // ---------- 01 main/login ----------
   const fails = new Map();   // กันเดารหัสผ่าน: ผิด 10 ครั้งใน 10 นาที ล็อกชื่อผู้ใช้นั้น 10 นาที

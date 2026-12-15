@@ -30,7 +30,9 @@ export function buildServer() {
 
   return http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
-    const path = url.pathname;
+    let path = url.pathname;
+    // ระบบที่เคยต่อ LOGA บางตัวต่อ URL เป็น .../api/loga//main/login (ที่อยู่ API ลงท้ายด้วย /) → รวม / ที่ซ้ำ
+    if (/^\/+api\/+loga(\/|$)/.test(path)) path = path.replace(/\/{2,}/g, '/');
     const isApi = path.startsWith('/api/') || path.startsWith('/webhooks/');
     if (!isApi) {
       // หน้า LIFF ของลูกค้า: /liff/ (ตั้งเป็น Endpoint URL ของ LIFF app)

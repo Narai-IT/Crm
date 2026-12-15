@@ -1315,3 +1315,13 @@ t('LOGA: set_customer_profile ตั้งระดับขั้นต่ำ (
   assert.equal(back.level_text, 'Silver'); assert.equal(back.level_fixed, 0);
   assert.equal((await form('main/set_customer_profile', { cuid: '0899999999', ...L })).code, 400);
 });
+
+t('LOGA: ที่อยู่หลักบอกรายการ endpoint · / ซ้ำใน URL ใช้ได้', async () => {
+  for (const u of ['/api/loga', '/api/loga/']) {
+    const r = await (await fetch(base + u)).json();
+    assert.equal(r.code, 200); assert.ok(r.endpoints.includes('/api/loga/main/login'));
+  }
+  const r = await (await fetch(base + '/api/loga//main/login', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'user=x' })).json();
+  assert.equal(r.code, 400);
+  assert.equal((await fetch(base + '/api/pos//whoami')).status, 404);
+});
