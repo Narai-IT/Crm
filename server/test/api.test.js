@@ -1375,6 +1375,37 @@ t('ย้ายสมาชิกจาก LOGA (CSV): อ่านหัวต�
   assert.ok(tierBefore);
 });
 
+t('ย้ายสมาชิกจากไฟล์ส่งออกระบบอื่น: ข้ามหัวข้อไฟล์ · วันที่ 2024/11/08 · อีเมลปลอม · แถวเสียรูป · ผูก LINE (--link-line)', async () => {
+  const imp = await import('../scripts/import-loga.js');
+  const U = (c) => 'U' + c.repeat(32);
+  const csv = '\ufeff"Member information (exported: 2026/12/16 13:18)"\r\n' +
+    'UserID,Username,Email,"First name","Last name","LINE name","LINE User ID",Tel,Birthday,Gender,Branch,Remark,"Subscribed Date",Level,"Current Points"\r\n' +
+    `9001,U9001,U9001@noemail.longdo.com,ใจดี,มีสุข,jaidee,${U('a')},+66815559001,1998/01/14,ผู้หญิง,,,2024/11/08,0,17\r\n` +
+    `9002,U9002,real@mail.com,,,แค่ชื่อไลน์,${U('b')},+66815559002,,-,,,2025/01/02,0,0\r\n` +
+    `9003,U9003,x@noemail.longdo.com,"เสีย"รูป",,y,${U('c')},+66815559003,,-,,,2025/01/02,0\r\n` +
+    `9004,U9004,x@noemail.longdo.com,ติดลบ,,z,${U('d')},+66815559004,,ผู้ชาย,,,2025/01/02,0,-5\r\n`;
+  const parsed = imp.splitHeader(imp.parseCsv(csv));
+  assert.equal(parsed.headerLine, 2);
+  const cols = imp.mapHeader(parsed.header);
+  for (const f of ['uid', 'fname', 'lname', 'linename', 'line', 'phone', 'points', 'birthday', 'email', 'gender', 'created']) assert.ok(f in cols, f);
+  const recs = imp.readRows(parsed.rows, cols, { headerLine: parsed.headerLine, width: parsed.header.length });
+  assert.equal(recs[0].line, 3); assert.equal(recs[0].phone, '0815559001'); assert.equal(recs[0].name, 'ใจดี มีสุข');
+  assert.equal(recs[0].birthday, '1998-01-14'); assert.equal(recs[0].created, '2024-11-08'); assert.equal(recs[0].email, null);
+  assert.equal(recs[0].gender, 'female'); assert.equal(recs[0].lineId, U('a'));
+  assert.equal(recs[1].name, 'แค่ชื่อไลน์'); assert.equal(recs[1].gender, null); assert.equal(recs[1].email, 'real@mail.com');
+  assert.match(recs[2].skip, /เสียรูป/); assert.match(recs[3].skip, /แต้ม/);
+
+  const db = mods.db;
+  const sum = await db.tx((x) => imp.importRows(x, recs, { brandId: 'narai', linkLine: true }));
+  assert.equal(sum.created, 2); assert.equal(sum.skipped, 2); assert.equal(sum.points, 17); assert.equal(sum.lines, 2);
+  const a = await db.one("SELECT * FROM members WHERE phone = '0815559001'");
+  assert.equal(a.joined_brand_id, 'narai'); assert.equal(a.home_branch_id, 'NR01');
+  assert.equal((await db.one('SELECT member_id FROM member_line_identities WHERE line_user_id = $1', [U('a')])).member_id, a.id);
+  // LINE ID ที่ผูกแล้วไม่ถูกย้ายไปคนอื่นเมื่อรันซ้ำ
+  const again = await db.tx((x) => imp.importRows(x, imp.readRows(parsed.rows, cols, { headerLine: 2, width: parsed.header.length }), { brandId: 'narai', linkLine: true }));
+  assert.equal(again.created, 0); assert.equal(again.points, 0); assert.equal(again.lines, 0);
+});
+
 t('LOGA: ใช้กุญแจ POS เป็น token ได้เลย (ไม่ต้อง login/uuid) · สิทธิ์ cashier · ยกเลิกกุญแจแล้วใช้ไม่ได้', async () => {
   const adm = { 'x-dev-staff': 'admin' };
   const k = await call('POST', '/api/admin/branches/HL01/pos-keys', { kind: 'pos' }, adm);
