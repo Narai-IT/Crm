@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { createRouter, readBody, send, serveStatic, HttpError } from './http.js';
 import { DEV, REQUIRE_OTP } from './util.js';
 import { logApi, kindOf } from './apilog.js';
+import { shouldLog, logRequest } from './reqlog.js';
 import { startWorker, drainOutbox } from './worker.js';
 import { pool, one } from './db.js';
 import { ensureDefaultAdmin } from './auth.js';
@@ -58,6 +59,11 @@ export function buildServer() {
     }
     const m = r.match(req.method, path);
     let body = {}; let raw = Buffer.alloc(0);
+    // LOG คำขอจากระบบภายนอก (POS / ระบบที่เคยต่อ LOGA / endpoint ที่ไม่มี) · หลังบ้าน › LOG API
+    const started = Date.now();
+    const track = shouldLog(path) ? (status, msg) => {
+      try { logRequest({ req, method: req.method, path, params: { ...Object.fromEntries(url.searchParams), ...(body && typeof body === 'object' && !Buffer.isBuffer(body) ? body : {}) }, status, msg, started }); } catch (err) { console.error('LOG API', err.message); }
+    } : null;
     try {
       if (!m) throw new HttpError(404, 'not_found', 'ไม่พบ endpoint');
       if (req.method !== 'GET') {
@@ -68,6 +74,8 @@ export function buildServer() {
       }
       const [handler, summary] = m.handlers;
       const out = await handler(req, body, url, m.params, raw);
+      // API แบบ LOGA ตอบ HTTP 200 เสมอ ผลจริงอยู่ใน code / msg
+      if (track) track(out && typeof out.code === 'number' ? out.code : 200, out && typeof out.code === 'number' && out.code !== 200 ? out.msg : null);
       if (DEV && !path.startsWith('/api/dev/snapshot') && path !== '/api/dev/clear-log') {
         logApi({ method: req.method, path: path + (url.search || ''), body: req.method === 'GET' ? null : body, kind: kindOf(path),
           result: '200' + (typeof summary === 'function' ? ' · ' + summary(body, out) : summary ? ' · ' + summary : '') });
@@ -84,6 +92,7 @@ export function buildServer() {
       if (status === 500) console.error(req.method, path, e);
       const msg = status === 500 ? 'เกิดข้อผิดพลาดในระบบ' : e.message;
       if (DEV && m) logApi({ method: req.method, path, body: req.method === 'GET' ? null : body, kind: kindOf(path), result: status + ' · ' + msg });
+      if (track) track(status, msg);
       send(res, status, { error: e.code || 'error', message: msg });
     }
   });

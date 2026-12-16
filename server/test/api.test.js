@@ -1427,3 +1427,25 @@ t('LOGA: ใช้กุญแจ POS เป็น token ได้เลย (ไ
   assert.equal((await call('DELETE', '/api/admin/branches/HL01/pos-keys/' + encodeURIComponent(tid), undefined, adm)).status, 200);
   assert.equal((await form('main/get_customer_info', { cuid: 'MB-0012845', token: key })).code, 401);
 });
+
+t('LOG API: บันทึกคำขอจากระบบภายนอก · รู้ว่าเครื่องไหน · ไม่เก็บกุญแจ/รหัสผ่าน · เบอร์เหลือ 4 ตัวท้าย · ไม่บันทึกหลังบ้าน', async () => {
+  const adm = { 'x-dev-staff': 'admin' };
+  await mods.db.q('DELETE FROM api_request_logs');
+  await (await fetch(base + '/api/main/get_customer_info?cuid=0812345678', { headers: posHL01 })).json();
+  await form('main/login', { user: 'nobody', pass: 'secret-pass-123', uuid: 'pos-1' });
+  await fetch(base + '/api/coupon/get_customer_coupons?token=abcdefgh9999');
+  await call('GET', '/api/admin/audit-logs', undefined, adm);
+  await new Promise((r) => setTimeout(r, 100));                     // บันทึกแบบไม่รอ
+  const res = await call('GET', '/api/admin/api-logs', undefined, adm);
+  assert.equal(res.status, 200);
+  const rows = res.data;
+  assert.equal(rows.length, 3, JSON.stringify(rows.map((x) => x.path)));
+  const [coupon, login, info] = rows;
+  assert.equal(info.path, '/api/main/get_customer_info'); assert.equal(info.status, 200); assert.equal(info.branch_id, 'HL01');
+  assert.equal(info.params.cuid, '***5678'); assert.equal(info.key_tail, '…-key');
+  assert.equal(login.status, 401); assert.equal(login.params.pass, '***'); assert.equal(login.params.user, 'nobody');
+  assert.equal(coupon.status, 404); assert.equal(coupon.params.token, '…9999');
+  assert.ok(!JSON.stringify(rows).includes('secret-pass-123') && !JSON.stringify(rows).includes('pos-hl01-demo-key') && !JSON.stringify(rows).includes('abcdefgh9999'));
+  const errs = await call('GET', '/api/admin/api-logs?errors=1&q=coupon', undefined, adm);
+  assert.equal(errs.data.length, 1);
+});

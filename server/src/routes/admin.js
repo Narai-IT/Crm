@@ -1116,6 +1116,21 @@ export default function (r) {
       return { ok: true };
     });
   });
+  // LOG คำขอจากระบบภายนอก (POS / ระบบที่เคยต่อ LOGA) · จับคู่กุญแจกับเครื่อง POS ด้วย sha256 · เก็บ 30 วัน
+  r.get('/api/admin/api-logs', async (req, _b, url) => {
+    const s = await staffUser(req); requirePage(s, 'audit');
+    const errOnly = url.searchParams.get('errors') === '1';
+    const text = String(url.searchParams.get('q') || '').trim().slice(0, 100);
+    const args = []; const where = [];
+    if (errOnly) where.push('(l.status IS NULL OR l.status <> 200)');
+    if (text) { args.push('%' + text + '%'); where.push(`(l.path ILIKE $${args.length} OR l.ip ILIKE $${args.length} OR l.params::text ILIKE $${args.length} OR coalesce(l.msg,'') ILIKE $${args.length})`); }
+    return q(`SELECT l.id, l.at, l.ip, l.ua, l.method, l.path, l.params, l.status, l.msg, l.ms, l.key_tail,
+        t.id AS terminal_id, t.branch_id, a.id AS loga_user
+      FROM api_request_logs l
+      LEFT JOIN pos_terminals t ON t.api_key_hash = l.key_hash
+      LEFT JOIN loga_accounts a ON t.id IS NULL AND a.id = lower(l.params->>'user')
+      ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY l.id DESC LIMIT 300`, args);
+  });
   r.get('/api/admin/audit-logs', async (req) => {
     const s = await staffUser(req); requirePage(s, 'audit');
     return q('SELECT * FROM audit_logs ORDER BY id DESC LIMIT 300');
