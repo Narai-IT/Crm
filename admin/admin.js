@@ -12,9 +12,9 @@
   const MENU = [
     ['dash', 'dash', 'ภาพรวม'], ['rewards', 'rewards', 'ของรางวัล'], ['coupons', 'rewards', 'คูปอง'], ['rules', 'rules', 'กฎแต้ม'],
     ['members', 'members', 'สมาชิก'], ['approvals', 'approvals', 'อนุมัติแต้ม'], ['branches', 'branches', 'สาขา'], ['richmenu', 'line', 'ริชเมนู LINE'],
-    ['staff', 'staff', 'ผู้ใช้และสิทธิ์'], ['audit', 'audit', 'ประวัติการแก้ไข']
+    ['staff', 'staff', 'ผู้ใช้และสิทธิ์'], ['audit', 'audit', 'ประวัติการแก้ไข'], ['apilog', 'audit', 'LOG API']
   ];
-  const NO_BRAND = ['staff', 'audit'];
+  const NO_BRAND = ['staff', 'audit', 'apilog'];
   const PAGE_NAMES = { dash: 'ภาพรวม', members: 'สมาชิก', approvals: 'อนุมัติแต้ม', rules: 'กฎแต้ม', rewards: 'ของรางวัล/คูปอง', branches: 'สาขา', line: 'LINE / ริชเมนู', staff: 'ผู้ใช้และสิทธิ์', audit: 'ประวัติการแก้ไข' };
   const CATS = { food: 'อาหาร', side: 'ทานเล่น', drink: 'เครื่องดื่ม', discount: 'ส่วนลด' };
   const DAYS = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
@@ -119,6 +119,7 @@
     if (S.page === 'branches') d.branches = await api('GET', '/api/admin/branches');
     if (S.page === 'staff') d.staff = await api('GET', '/api/admin/staff');
     if (S.page === 'audit') d.audit = await api('GET', '/api/admin/audit-logs');
+    if (S.page === 'apilog') d.apilog = await api('GET', '/api/admin/api-logs?errors=' + (S.alErr ? 1 : 0) + '&q=' + encodeURIComponent(S.alQ || ''));
     if (S.page === 'richmenu') { d.rm = await api('GET', '/api/admin/richmenus?brand=' + b); if (!S.rm || S.rm.brand !== b) rmReset(); }
     render();
   }
@@ -133,7 +134,7 @@
   function render() {
     const menu = MENU.filter((m) => can(m[1]));
     const title = (MENU.find((m) => m[0] === S.page) || [])[2] || '';
-    const views = { dash: dashView, rewards: rewardsView, coupons: couponsView, rules: rulesView, members: membersView, approvals: approvalsView, branches: branchesView, staff: staffView, audit: auditView, richmenu: richmenuView };
+    const views = { dash: dashView, rewards: rewardsView, coupons: couponsView, rules: rulesView, members: membersView, approvals: approvalsView, branches: branchesView, staff: staffView, audit: auditView, apilog: apiLogView, richmenu: richmenuView };
     $app.innerHTML = '<div class="shell"><nav class="side" aria-label="เมนูหลังบ้าน"><div class="logo">หลังบ้าน CRM</div>' +
       menu.map((m) => '<button data-a="page" data-v="' + m[0] + '"' + (S.page === m[0] ? ' aria-current="page"' : '') + '>' + m[2] + '</button>').join('') +
       '<div class="who">' + esc(S.staff.name) + ' · ' + esc(S.staff.id) + '<br><button data-a="myPassword">เปลี่ยนรหัสผ่าน</button><button data-a="logout">ออกจากระบบ</button></div></nav>' +
@@ -903,6 +904,25 @@
       list.map((x) => '<tr><td style="white-space:nowrap">' + date(x.at) + ' ' + new Date(x.at).toTimeString().slice(0, 5) + '</td><td>' + esc(x.actor_name || x.actor_id || x.actor_type) + '</td><td>' + esc(x.action) + '</td><td>' + esc(x.detail || '') + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="muted">ยังไม่มีรายการ</p>') + '</div>';
   }
 
+  // LOG API: คำขอที่ระบบภายนอก (POS / ระบบที่เคยต่อ LOGA) ยิงเข้ามา · กุญแจแสดงแค่ 4 ตัวท้าย · เบอร์แสดง 4 ตัวท้าย
+  function apiLogView() {
+    const list = S.data.apilog || [];
+    const who = (x) => x.terminal_id ? 'เครื่อง ' + x.terminal_id + ' (' + x.branch_id + ')' : x.loga_user ? 'บัญชี ' + x.loga_user : x.key_tail ? 'กุญแจ ' + x.key_tail + ' (ไม่รู้จัก)' : '-';
+    const ok = (x) => x.status === 200;
+    return '<div class="card"><h2>LOG API · คำขอจากระบบภายนอก</h2>' +
+      '<p class="muted" style="margin-top:0">ทุกครั้งที่ POS หรือระบบอื่นเรียก <code>' + esc(location.origin) + '/api/...</code> (ไม่รวมหลังบ้าน/LIFF) · 300 รายการล่าสุด · เก็บ 30 วัน · ไม่เก็บกุญแจและรหัสผ่าน</p>' +
+      '<form class="row-in" data-f="apilog" style="margin-bottom:10px"><input name="q" value="' + esc(S.alQ || '') + '" placeholder="ค้นหา path / IP / ค่าที่ส่ง" aria-label="ค้นหา" style="min-width:240px">' +
+        '<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="errors"' + (S.alErr ? ' checked' : '') + '> เฉพาะที่ไม่สำเร็จ</label>' +
+        '<button class="btn">ค้นหา / รีเฟรช</button></form>' +
+      (list.length ? '<div class="wrap"><table class="tbl"><thead><tr><th>เวลา</th><th>จาก</th><th>คำขอ</th><th>ผล</th><th>ค่าที่ส่งมา</th></tr></thead><tbody>' +
+        list.map((x) => '<tr><td style="white-space:nowrap"><small>' + date(x.at) + ' ' + new Date(x.at).toTimeString().slice(0, 8) + '</small></td>' +
+          '<td><small>' + esc(x.ip || '-') + '<br>' + esc(who(x)) + '</small></td>' +
+          '<td><small><b>' + esc(x.method) + '</b> ' + esc(x.path) + '<br><span class="muted">' + esc((x.ua || '').slice(0, 60)) + '</span></small></td>' +
+          '<td><span class="' + (ok(x) ? 'pill' : 'pill off') + '">' + esc(String(x.status ?? '-')) + '</span><br><small>' + esc(x.msg || '') + ' · ' + esc(String(x.ms)) + 'ms</small></td>' +
+          '<td><small style="word-break:break-all">' + esc(Object.entries(x.params || {}).map(([k, v]) => k + '=' + v).join(' · ')) + '</small></td></tr>').join('') +
+        '</tbody></table></div>' : '<p class="muted">ยังไม่มีคำขอเข้ามา</p>') + '</div>';
+  }
+
   // Voucher กระดาษ: ออกเป็นชุด · กรองตามชุด/สถานะ · พิมพ์ใบที่ยังไม่ใช้ (มี QR ให้ POS ยิง) · ยกเลิกใบที่หาย
   const V_STATUS = { ready: ['ยังไม่ใช้', 'pill'], used: ['ใช้แล้ว', 'pill off'], void: ['ยกเลิก', 'pill off'], expired: ['หมดอายุ', 'pill off'] };
   const vFiltered = (e) => e.data.vouchers.filter((x) => !x.member_id && (!e.batch || x.batch === e.batch) && (!e.status || x.status === e.status));
@@ -1148,6 +1168,7 @@
     }
   };
   const F = {
+    apilog: async (o) => { S.alQ = o.q || ''; S.alErr = !!o.errors; await load(); },
     login: async (o) => {
       try {
         const r = await api('POST', '/api/admin/login', o);

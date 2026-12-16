@@ -37,6 +37,7 @@ export async function drainOutbox() {
 
 export async function housekeeping() {
   await tx(async (db) => { await expireLots(db); await expireCoupons(db); });
+  await q("DELETE FROM api_request_logs WHERE at < now() - interval '30 days'");
 }
 
 // คูปองของขวัญที่ถึงรอบส่ง (ตรวจทุกนาที)
