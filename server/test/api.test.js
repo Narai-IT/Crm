@@ -1484,3 +1484,53 @@ t('LOG API: บันทึกคำขอจากระบบภายนอ�
   const errs = await call('GET', '/api/admin/api-logs?errors=1&q=coupon', undefined, adm);
   assert.equal(errs.data.length, 1);
 });
+
+t('เมนูหลายราคา: POS ซิงก์ราคา (ปกติ/พิเศษ) · คูปองเลือกได้ว่านับเฉพาะราคาไหน · จับคู่จากชื่อราคา ตัวเลือกในบรรทัด หรือยอดราคา', async () => {
+  const adm = { 'x-dev-staff': 'S002' };
+  const menu = [
+    { id: 'P1', name: 'ข้าวมันไก่สิงคโปร์', category: 'chicken', categoryName: 'ข้าวมันไก่', price: 60, prices: [{ name: 'ปกติ', price: 60 }, { name: 'พิเศษ', price: 80 }, { name: 'พิเศษ', price: 99 }, { name: 'Grab', price: 75 }] },
+    { id: 'P2', name: 'น้ำเก๊กฮวย', category: 'drink', categoryName: 'เครื่องดื่ม', price: 25 }];
+  assert.equal((await call('POST', '/api/pos/menu', { items: menu }, posHL01)).status, 200);
+  const pm = (await call('GET', '/api/admin/pos-menu?brand=humlai', undefined, adm)).data;
+  assert.deepEqual(pm.items.find((x) => x.id === 'P1').prices, [{ name: 'ปกติ', price: 60 }, { name: 'พิเศษ', price: 80 }, { name: 'Grab', price: 75 }]);   // ชื่อซ้ำเก็บอันแรก
+  assert.deepEqual(pm.items.find((x) => x.id === 'P2').prices, []);
+
+  const base = { brand: 'humlai', kind: 'gift', validity: 'days', days: 30, useDays: 127, active: true, min: 0 };
+  // ฟรีเก๊กฮวย เมื่อมีข้าวมันไก่สิงคโปร์ "พิเศษ" ในบิล · ของฟรีจำกัดราคาไม่ได้กับหมวด
+  const t1 = await call('POST', '/api/admin/coupon-templates', { ...base, title: 'สั่งพิเศษรับเก๊กฮวย', type: 'free', freeItems: [{ id: 'P2', name: 'น้ำเก๊กฮวย', price: 25 }],
+    condMode: 'any', condItems: [{ type: 'item', id: 'P1', name: 'ข้าวมันไก่สิงคโปร์', prices: ['พิเศษ', ' พิเศษ ', ''] }, { type: 'cat', id: 'drink', name: 'เครื่องดื่ม', prices: ['x'] }] }, adm);
+  assert.equal(t1.status, 200, JSON.stringify(t1.data));
+  const saved = (await mods.db.one('SELECT cond_items FROM coupon_templates WHERE id = $1', [t1.data.id])).cond_items;
+  assert.deepEqual(saved.map((x) => x.prices), [['พิเศษ'], undefined]);
+  assert.match(t1.data.condition_text, /ต้องมี ข้าวมันไก่สิงคโปร์ \(พิเศษ\) หรือ หมวดเครื่องดื่ม/);
+  // ฟรีข้าวมันไก่สิงคโปร์ เฉพาะราคาปกติ
+  const t2 = await call('POST', '/api/admin/coupon-templates', { ...base, title: 'ฟรีจานปกติ', type: 'free', freeItems: [{ id: 'P1', name: 'ข้าวมันไก่สิงคโปร์', price: 60, prices: ['ปกติ'] }] }, adm);
+  assert.equal(t2.status, 200, JSON.stringify(t2.data));
+  assert.match(t2.data.condition_text, /ฟรี ข้าวมันไก่สิงคโปร์ \(ปกติ\) 1 ชิ้น/);
+
+  const mem = (await call('GET', '/api/admin/members?brand=humlai&size=5', undefined, adm)).data.rows[0].id;
+  const give = async (tpl) => (await call('POST', '/api/admin/members/' + mem + '/coupons', { templateId: tpl }, adm)).data.couponId;
+  const c1 = await give(t1.data.id); const c2 = await give(t2.data.id);
+  const wallet = async (items) => (await call('POST', '/api/pos/members/wallet', { memberId: mem, subtotal: items.reduce((a, i) => a + i.price * i.qty, 0), ref: 'price-test', items }, posHL01)).data.coupons;
+  const pick = (list, id) => list.find((c) => c.id === String(id));
+  const soda = { name: 'น้ำเก๊กฮวย', price: 25, qty: 1 };
+  // ชื่อราคาที่ POS ส่งมาตรง
+  let w = await wallet([{ name: 'ข้าวมันไก่สิงคโปร์', price: 80, qty: 1, priceName: 'พิเศษ' }]);
+  assert.equal(pick(w, c1).usable, false);                 // ไม่มีเก๊กฮวย (ไม่ใช่เพราะราคา)
+  w = await wallet([{ name: 'ข้าวมันไก่สิงคโปร์', price: 60, qty: 1, priceName: 'ปกติ' }, soda]);
+  assert.equal(pick(w, c1).usable, false); assert.match(pick(w, c1).reason, /ข้าวมันไก่สิงคโปร์ \(พิเศษ\)/);
+  assert.equal(pick(w, c2).usable, true); assert.equal(pick(w, c2).discount, 60);
+  // ไม่ส่งชื่อราคา: หาจากตัวเลือกในบรรทัด (ราคารวมท็อปปิ้งแล้วก็ได้)
+  w = await wallet([{ name: 'ข้าวมันไก่สิงคโปร์', price: 95, qty: 1, options: 'พิเศษ, เพิ่มไข่' }, { name: 'อื่น', price: 10, qty: 1 }]);
+  assert.equal(pick(w, c2).usable, false);
+  // ไม่ส่งทั้งชื่อราคาและตัวเลือก: ราคาในบิลตรงกับราคาเดียว → รู้ว่าเป็นราคานั้น · ไม่ตรงราคาไหน = ไม่นับ (เมนูที่จำกัดราคา)
+  w = await wallet([{ name: 'ข้าวมันไก่สิงคโปร์', price: 80, qty: 1 }, soda]);
+  assert.equal(pick(w, c1).usable, true); assert.equal(pick(w, c1).discount, 25);
+  w = await wallet([{ name: 'ข้าวมันไก่สิงคโปร์', price: 85, qty: 1 }, { name: 'อื่น', price: 10, qty: 1 }]);
+  assert.equal(pick(w, c2).usable, false);
+  // ตอนบันทึกบิลก็ตรวจแบบเดียวกัน
+  const bad = await call('POST', '/api/pos/transactions', { posBillId: 'PR-1', memberId: mem, items: [{ name: 'ข้าวมันไก่สิงคโปร์', price: 80, qty: 1, priceName: 'พิเศษ' }], couponIds: [c2] }, posHL01);
+  assert.equal(bad.data.error, 'coupon_items');
+  const ok = await call('POST', '/api/pos/transactions', { posBillId: 'PR-2', memberId: mem, items: [{ name: 'ข้าวมันไก่สิงคโปร์', price: 80, qty: 1, priceName: 'พิเศษ' }, { name: 'ข้าวมันไก่สิงคโปร์', price: 60, qty: 1, priceName: 'ปกติ' }], couponIds: [c2] }, posHL01);
+  assert.equal(ok.status, 200, JSON.stringify(ok.data)); assert.equal(ok.data.discount, 60);
+});

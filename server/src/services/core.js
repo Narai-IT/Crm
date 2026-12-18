@@ -679,7 +679,7 @@ export async function recordSale(db, s) {
     const rows = await db.q(COUPON_CHECK_SQL + ' WHERE c.id = ANY($1::bigint[]) ORDER BY c.id FOR UPDATE OF c', [ids]);
     const cs = ids.map((id) => rows.find((x) => Number(x.id) === id)).filter(Boolean);
     // รายการในบิล: id ที่ POS ส่งมาเป็นลำดับแถว ไม่ใช่รหัสเมนู จึงใช้เฉพาะ menuId ที่ระบุมาชัด ๆ
-    const cart = await loadCart(db, br.brand_id, s.items.map((i) => ({ menuId: i.menuId, name: i.name, price: i.price, qty: i.qty || 1, category: i.category })));
+    const cart = await loadCart(db, br.brand_id, s.items.map((i) => ({ menuId: i.menuId, name: i.name, price: i.price, qty: i.qty || 1, category: i.category, priceName: i.priceName, options: i.options })));
     const ctx = { memberId: member.id, brandId: br.brand_id, dow, ref: s.couponRef };
     const okList = [];
     for (const c of cs) {

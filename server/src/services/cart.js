@@ -3,26 +3,40 @@
 // ใช้หลายคูปองในบิลเดียว: แต่ละชิ้นในบิลถูกใช้ได้กับคูปองใบเดียว (ของฟรีและชิ้นที่นับเป็นเงื่อนไข) · ใบหลังใช้ได้เฉพาะชิ้นที่เหลือ
 const norm = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
 
-// items: [{ menuId?, name, price (ต่อชิ้น), qty, category? }] · null = POS ไม่ได้ส่งรายการมา
+// items: [{ menuId?, name, price (ต่อชิ้น), qty, category?, priceName?, options? }] · null = POS ไม่ได้ส่งรายการมา
+// priceName = ชื่อราคาที่สั่ง (เช่น พิเศษ) · ไม่ส่งมา: หาจากตัวเลือกในบรรทัด (options "พิเศษ, ไม่ผัก") หรือจากราคาที่ตรงกับราคาเมนูแบบเดียว
 export async function loadCart(db, brandId, items) {
   if (!Array.isArray(items)) return null;
   const lines = items.slice(0, 300).map((i) => ({ menuId: i.menuId ? String(i.menuId) : null, name: String(i.name || '').slice(0, 300), price: Math.max(0, Number(i.price) || 0),
-    qty: Math.max(0, Number(i.qty) || 0), category: i.category ? String(i.category) : null })).filter((l) => l.name && l.qty > 0);
+    qty: Math.max(0, Number(i.qty) || 0), category: i.category ? String(i.category) : null, priceName: i.priceName ? String(i.priceName).trim().slice(0, 60) : null,
+    options: i.options ? String(i.options).slice(0, 500) : null })).filter((l) => l.name && l.qty > 0);
   if (!lines.length) return lines;
-  const menu = await db.q('SELECT item_id, name, category FROM pos_menu_items WHERE brand_id = $1', [brandId]);
+  const menu = await db.q('SELECT item_id, name, category, prices FROM pos_menu_items WHERE brand_id = $1', [brandId]);
   const byId = new Map(menu.map((m) => [m.item_id, m])); const byName = new Map(menu.map((m) => [norm(m.name), m]));
   for (const l of lines) {
     const m = (l.menuId && byId.get(l.menuId)) || byName.get(norm(l.name));
     if (m) { l.menuId = l.menuId || m.item_id; l.category = l.category || m.category; }
+    const prices = m && Array.isArray(m.prices) ? m.prices : [];
+    if (!l.priceName && prices.length) {
+      const opts = String(l.options || '').split(',').map(norm);
+      const byOpt = prices.find((p) => opts.includes(norm(p.name)));
+      const byAmt = prices.filter((p) => Number(p.price) === l.price);
+      l.priceName = byOpt ? byOpt.name : byAmt.length === 1 ? byAmt[0].name : null;
+    }
+    delete l.options;
   }
   return lines;
 }
+// ชื่อเมนูพร้อมราคาที่เลือก เช่น "ข้าวมันไก่ (พิเศษ/จัมโบ้)"
+export const itemLabel = (x) => (x.type === 'cat' ? 'หมวด' : '') + x.name + (x.type !== 'cat' && x.prices && x.prices.length ? ' (' + x.prices.join('/') + ')' : '');
 // ชิ้นในบิลที่ยังไม่ถูกคูปองใบไหนใช้ (left = จำนวนชิ้นที่เหลือของแต่ละแถว)
 export const makePool = (cart) => (cart ? cart.map((l) => ({ ...l, left: Math.max(1, Math.floor(l.qty)) })) : null);
 
-const hit = (l, r) => (r.type === 'cat' ? !!l.category && l.category === r.id : (l.menuId && l.menuId === r.id) || norm(l.name) === norm(r.name));
+// เมนูตรงกัน + (ถ้าคูปองเลือกราคาไว้) ชื่อราคาในบิลต้องเป็นหนึ่งในราคาที่เลือก
+const priceOk = (l, r) => !r.prices || !r.prices.length || (!!l.priceName && r.prices.some((p) => norm(p) === norm(l.priceName)));
+const hit = (l, r) => (r.type === 'cat' ? !!l.category && l.category === r.id : ((l.menuId && l.menuId === r.id) || norm(l.name) === norm(r.name)) && priceOk(l, r));
 export const hasItemRules = (c) => !!((c.free_items && c.free_items.length) || (c.cond_mode && c.cond_items && c.cond_items.length));
-const names = (list) => list.map((x) => (x.type === 'cat' ? 'หมวด' + x.name : x.name)).join(', ');
+const names = (list) => list.map(itemLabel).join(', ');
 
 // ตรวจกฎสินค้าของคูปองกับชิ้นที่เหลือ · คืน { problem } หรือ { discount (null = คิดแบบปกติ), take: Map(แถว → จำนวนชิ้นที่ใช้) }
 function tryItems(c, pool) {
@@ -38,12 +52,12 @@ function tryItems(c, pool) {
     if (c.free_mode === 'all') {
       const missing = [];
       for (const f of c.free_items) { const u = units(priced(f))[0]; if (u === undefined) missing.push(f); else { grab(u); got.push(u); } }
-      if (c.free_need_all && missing.length) return { problem: { code: 'coupon_items', msg: 'ต้องมี ' + missing.map((f) => f.name).join(', ') + ' ในบิล (ฟรีเมื่อมีครบทุกอย่าง)' } };
+      if (c.free_need_all && missing.length) return { problem: { code: 'coupon_items', msg: 'ต้องมี ' + missing.map(itemLabel).join(', ') + ' ในบิล (ฟรีเมื่อมีครบทุกอย่าง)' } };
     } else {
       got = units((l) => l.price > 0 && c.free_items.some((f) => hit(l, f))).slice(0, c.free_mode === 'qty' ? Math.max(1, c.free_qty || 1) : 1);
       got.forEach(grab);
     }
-    if (!got.length) return { problem: { code: 'coupon_items', msg: 'ต้องมี ' + c.free_items.map((f) => f.name).join(' หรือ ') + ' ในบิลก่อน' } };
+    if (!got.length) return { problem: { code: 'coupon_items', msg: 'ต้องมี ' + c.free_items.map(itemLabel).join(' หรือ ') + ' ในบิลก่อน' } };
     discount = Math.round(got.reduce((a, i) => a + pool[i].price, 0) * 100) / 100;
   }
   if (c.cond_mode && c.cond_items && c.cond_items.length) {
