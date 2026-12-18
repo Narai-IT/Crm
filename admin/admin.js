@@ -989,6 +989,7 @@
       '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:12px">' +
       '<div class="field"><label for="lg-user">ชื่อผู้ใช้ใหม่</label><input id="lg-user" placeholder="เช่น hl01-pos1 หรืออีเมล shop@gmail.com" autocomplete="off"></div>' +
       '<div class="field"><label for="lg-name">ชื่อเรียก</label><input id="lg-name" placeholder="เครื่องหน้าร้าน"></div>' +
+      '<div class="field"><label for="lg-pass">รหัสผ่าน</label><input id="lg-pass" type="password" placeholder="เว้นว่าง = สุ่มให้" autocomplete="new-password"></div>' +
       '<div class="field"><label for="lg-pos">สิทธิ์</label><select id="lg-pos"><option value="cashier">' + POS_TXT.cashier + '</option><option value="manager">' + POS_TXT.manager + '</option></select></div></div>' +
       errHtml() + '<div class="actions"><button type="button" class="btn" data-a="logaCreate">+ สร้างบัญชี</button><button type="button" class="btn ghost" data-a="close">ปิด</button></div>';
   }
@@ -1194,13 +1195,14 @@
       const e = S.edit; if (!e || e.kind !== 'loga') return;
       const user = document.getElementById('lg-user').value.trim();
       if (!user) { S.err = 'ใส่ชื่อผู้ใช้'; render(); return; }
-      const r = await api('POST', '/api/admin/branches/' + encodeURIComponent(e.id) + '/loga-accounts', { user, name: document.getElementById('lg-name').value, position: document.getElementById('lg-pos').value });
+      const r = await api('POST', '/api/admin/branches/' + encodeURIComponent(e.id) + '/loga-accounts', { user, name: document.getElementById('lg-name').value, position: document.getElementById('lg-pos').value, password: document.getElementById('lg-pass').value });
       e.list = [r.account].concat(e.list); e.newPw = { user: r.account.id, password: r.password, md5: r.passwordMd5 }; S.err = ''; render();
     },
     logaResetPw: async (v) => {
       const e = S.edit; if (!e || e.kind !== 'loga') return;
-      if (!confirm('ตั้งรหัสผ่านใหม่ให้ ' + v + '?\n\nเครื่องที่เข้าสู่ระบบด้วยรหัสเดิมจะใช้งานไม่ได้จนกว่าจะเข้าใหม่')) return;
-      const r = await api('POST', '/api/admin/branches/' + encodeURIComponent(e.id) + '/loga-accounts/' + encodeURIComponent(v) + '/password', {});
+      const password = prompt('ตั้งรหัสผ่านใหม่ให้ ' + v + '\n\nพิมพ์รหัสที่ต้องการ (8-64 ตัว) หรือเว้นว่างให้ระบบสุ่ม\nเครื่องที่เข้าสู่ระบบด้วยรหัสเดิมจะใช้งานไม่ได้จนกว่าจะเข้าใหม่');
+      if (password === null) return;
+      const r = await api('POST', '/api/admin/branches/' + encodeURIComponent(e.id) + '/loga-accounts/' + encodeURIComponent(v) + '/password', { password: password.trim() });
       e.newPw = { user: r.account.id, password: r.password, md5: r.passwordMd5 }; S.err = ''; render();
     },
     logaDelete: async (v) => {
