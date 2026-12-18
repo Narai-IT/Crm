@@ -10,6 +10,7 @@ import * as rm from '../services/richmenu.js';
 import { nextRound, roundAudience } from '../services/rounds.js';
 import { TIER_KEYS, tierSql, tierFloorSql } from '../util.js';
 import { COUPON_SQL, couponView } from './liff.js';
+import { itemLabel } from '../services/cart.js';
 import { logaPassHash } from './loga.js';
 
 const actor = (s) => ({ type: 'staff', id: s.id, name: s.name });
@@ -104,9 +105,7 @@ function templateFields(b) {
   // ป้ายบนคูปอง + เงื่อนไขย่อ (สร้างจากการตั้งค่า ลูกค้าเห็นตรงกับที่ระบบตรวจจริง)
   const big = voucher ? '฿' + value : style === 'free' ? 'ฟรี' : style === 'pct' ? '-' + value + '%' : '-' + value;
   const small = voucher ? 'Voucher' : style === 'free' ? KIND_NAMES[kind] : style === 'pct' ? 'ส่วนลด' : 'บาท';
-  const cond = voucher ? ['ใช้แทนเงินตอนชำระ มูลค่า ' + value + ' บาท', 'ยอดเกินไม่ทอน', useDays === 127 ? '' : 'ใช้ได้วัน ' + DAY_SHORT.filter((_, i) => useDays & (1 << i)).join(' '), '1 ใบใช้ได้ 1 ครั้ง'].filter(Boolean).join(' · ') : [items.free ? 'ฟรี ' + (items.freeMode === 'all' ? items.free.map((x) => x.name).join(' + ') + ' อย่างละ 1 ชิ้น' + (items.freeNeedAll ? ' (ต้องมีครบทุกอย่างในบิล)' : ' (เฉพาะที่มีในบิล)')
-    : items.free.map((x) => x.name).join(' / ') + (items.freeMode === 'qty' ? ' รวม ' + items.freeQty + ' ชิ้น' : ' 1 ชิ้น') + ' (ต้องมีในบิล)') : '',
-    items.condMode ? 'ต้องมี ' + items.condItems.map((x) => (x.type === 'cat' ? 'หมวด' : '') + x.name).join(items.condMode === 'all' ? ' และ ' : ' หรือ ') + (items.condQty > 1 ? ' รวม ' + items.condQty + ' ชิ้นขึ้นไป' : '') + ' ในบิล' : '',
+  const cond = voucher ? ['ใช้แทนเงินตอนชำระ มูลค่า ' + value + ' บาท', 'ยอดเกินไม่ทอน', useDays === 127 ? '' : 'ใช้ได้วัน ' + DAY_SHORT.filter((_, i) => useDays & (1 << i)).join(' '), '1 ใบใช้ได้ 1 ครั้ง'].filter(Boolean).join(' · ') : [...itemText(items),
     min ? 'ขั้นต่ำ ' + min + ' บาท' : '', maxDiscount ? 'ลดสูงสุด ' + maxDiscount + ' บาท' : '',
     useDays === 127 ? '' : 'ใช้ได้วัน ' + DAY_SHORT.filter((_, i) => useDays & (1 << i)).join(' '), '1 ใบใช้ได้ 1 ครั้ง'].filter(Boolean).join(' · ');
   return { kind, title, description: String(b.description || '').trim().slice(0, 1000), imageId: b.imageId ? parseInt(b.imageId, 10) : null, type: style === 'pct' ? 'pct' : 'baht',
@@ -115,8 +114,13 @@ function templateFields(b) {
 }
 // ของฟรีเลือกจากเมนู POS + เงื่อนไขสินค้าในบิล
 function itemRules(style, b) {
-  const clean = (list, withType) => (Array.isArray(list) ? list : []).slice(0, 30).map((x) => ({ ...(withType ? { type: x.type === 'cat' ? 'cat' : 'item' } : {}),
-    id: String(x.id || '').slice(0, 100), name: String(x.name || '').trim().slice(0, 200), ...(withType ? {} : { price: Math.max(0, Number(x.price) || 0) }) })).filter((x) => x.id && x.name);
+  // prices = ชื่อราคาของเมนูที่นับ (เช่น ["พิเศษ"]) · ไม่มี = ทุกราคา · ใช้กับเมนูเท่านั้น ไม่ใช้กับหมวด
+  const pricesOf = (x) => [...new Set((Array.isArray(x.prices) ? x.prices : []).map((p) => String(p || '').trim().slice(0, 60)).filter(Boolean))].slice(0, 10);
+  const clean = (list, withType) => (Array.isArray(list) ? list : []).slice(0, 30).map((x) => {
+    const isCat = withType && x.type === 'cat'; const prices = isCat ? [] : pricesOf(x);
+    return { ...(withType ? { type: isCat ? 'cat' : 'item' } : {}), id: String(x.id || '').slice(0, 100), name: String(x.name || '').trim().slice(0, 200),
+      ...(withType ? {} : { price: Math.max(0, Number(x.price) || 0) }), ...(prices.length ? { prices } : {}) };
+  }).filter((x) => x.id && x.name);
   const free = style === 'free' ? clean(b.freeItems, false) : [];
   const condItems = ['any', 'all'].includes(b.condMode) ? clean(b.condItems, true) : [];
   if (['any', 'all'].includes(b.condMode) && !condItems.length) throw bad('cond_required', 'เลือกเมนูหรือหมวดที่ต้องมีในบิลอย่างน้อย 1 รายการ (หรือเลือก "ไม่มีเงื่อนไข")');
@@ -227,13 +231,13 @@ function rewardFields(b) {
 }
 // ข้อความเงื่อนไขของฟรี/สินค้าในบิล (ใช้ทั้งคูปองและของรางวัล)
 function itemText(items) {
-  return [items.free ? 'ฟรี ' + (items.freeMode === 'all' ? items.free.map((x) => x.name).join(' + ') + ' อย่างละ 1 ชิ้น' + (items.freeNeedAll ? ' (ต้องมีครบทุกอย่างในบิล)' : ' (เฉพาะที่มีในบิล)')
-    : items.free.map((x) => x.name).join(' / ') + (items.freeMode === 'qty' ? ' รวม ' + items.freeQty + ' ชิ้น' : ' 1 ชิ้น') + ' (ต้องมีในบิล)') : '',
-  items.condMode ? 'ต้องมี ' + items.condItems.map((x) => (x.type === 'cat' ? 'หมวด' : '') + x.name).join(items.condMode === 'all' ? ' และ ' : ' หรือ ') + (items.condQty > 1 ? ' รวม ' + items.condQty + ' ชิ้นขึ้นไป' : '') + ' ในบิล' : ''].filter(Boolean);
+  return [items.free ? 'ฟรี ' + (items.freeMode === 'all' ? items.free.map(itemLabel).join(' + ') + ' อย่างละ 1 ชิ้น' + (items.freeNeedAll ? ' (ต้องมีครบทุกอย่างในบิล)' : ' (เฉพาะที่มีในบิล)')
+    : items.free.map(itemLabel).join(' / ') + (items.freeMode === 'qty' ? ' รวม ' + items.freeQty + ' ชิ้น' : ' 1 ชิ้น') + ' (ต้องมีในบิล)') : '',
+  items.condMode ? 'ต้องมี ' + items.condItems.map(itemLabel).join(items.condMode === 'all' ? ' และ ' : ' หรือ ') + (items.condQty > 1 ? ' รวม ' + items.condQty + ' ชิ้นขึ้นไป' : '') + ' ในบิล' : ''].filter(Boolean);
 }
 // เทียบกฎสินค้าของแม่แบบเดิมกับค่าใหม่ (เปลี่ยน = สร้างแม่แบบใหม่ให้ของรางวัล)
-const itemKey = (x) => JSON.stringify([(x.free || []).map((f) => f.id), x.free ? x.freeMode : 'one', x.free && x.freeMode === 'qty' ? x.freeQty : 1, !!(x.free && x.freeNeedAll),
-  x.condMode || null, (x.condItems || []).map((c) => c.type + ':' + c.id), x.condMode ? x.condQty : 1, x.condMode ? x.condScope : 'bill']);
+const itemKey = (x) => JSON.stringify([(x.free || []).map((f) => f.id + ':' + (f.prices || []).join('|')), x.free ? x.freeMode : 'one', x.free && x.freeMode === 'qty' ? x.freeQty : 1, !!(x.free && x.freeNeedAll),
+  x.condMode || null, (x.condItems || []).map((c) => c.type + ':' + c.id + ':' + (c.prices || []).join('|')), x.condMode ? x.condQty : 1, x.condMode ? x.condScope : 'bill']);
 const tplItems = (t) => ({ free: t.free_items && t.free_items.length ? t.free_items : null, freeMode: t.free_mode || 'one', freeQty: t.free_qty || 1, freeNeedAll: !!t.free_need_all,
   condMode: t.cond_mode || null, condItems: t.cond_items, condQty: t.cond_qty || 1, condScope: t.cond_scope || 'bill' });
 const TIERS = TIER_KEYS;
@@ -687,7 +691,7 @@ export default function (r) {
     const s = await staffUser(req); requirePage(s, 'rewards');
     const brandId = url.searchParams.get('brand'); requireBrand(s, brandId);
     const b = await one('SELECT menu_synced_at FROM brands WHERE id = $1', [brandId]);
-    const items = await q('SELECT item_id AS id, name, category, category_name, price::float AS price FROM pos_menu_items WHERE brand_id = $1 AND is_active ORDER BY category_name NULLS LAST, name', [brandId]);
+    const items = await q('SELECT item_id AS id, name, category, category_name, price::float AS price, prices FROM pos_menu_items WHERE brand_id = $1 AND is_active ORDER BY category_name NULLS LAST, name', [brandId]);
     const cats = new Map(); for (const i of items) if (i.category && !cats.has(i.category)) cats.set(i.category, i.category_name || i.category);
     return { syncedAt: b ? b.menu_synced_at : null, items, categories: [...cats].map(([id, name]) => ({ id, name })) };
   });

@@ -328,3 +328,9 @@ details.adv[open] > *:not(summary) { margin-bottom: 12px; }
 /* หน้าสมาชิก: คูปองจากการแลกแต้ม (ยกเลิกคืนแต้มได้) */
 .rdm { display: flex; flex-direction: column; gap: 6px; }
 .rdm-r { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+
+/* เลือกราคาที่ใช้ได้ของเมนู (เมนูที่มีหลายราคาใน POS) */
+.mpick .chip.multi { border-radius: 12px; flex-wrap: wrap; padding: 4px 4px 4px 10px; }
+.mpick .chip .pz { display: inline-flex; flex-wrap: wrap; gap: 2px 8px; margin-left: 4px; }
+.mpick .chip .pz label { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.mpick .chip .pz input { margin: 0; accent-color: var(--a); }

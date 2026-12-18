@@ -368,8 +368,18 @@
         '<div class="row-in" data-show="notfree"><span>คิดส่วนลดจาก</span>' + radio('condScope', 'bill', c.scope || 'bill', 'ทั้งบิล') + radio('condScope', 'items', c.scope || 'bill', 'เฉพาะเมนูที่ตรงเงื่อนไข') + '</div>' +
         (menu.items.length ? '' : '<span class="hint">' + esc(sync) + '</span>') + '</div></fieldset>';
   }
-  const chipHtml = (kind, x, i, locked) => '<span class="chip' + (x.type === 'cat' ? ' cat' : '') + '">' + (x.type === 'cat' ? 'หมวด: ' : '') + esc(x.name) + (x.price !== undefined ? ' · ฿' + fmt(x.price) : '') +
-    (locked ? '' : '<button type="button" class="x" data-a="pickDel" data-v="' + kind + ':' + i + '" aria-label="เอาออก">×</button>') + '</span>';
+  // ราคาหลายแบบของเมนู (จาก POS) · เลือกได้ว่าคูปองนับเฉพาะราคาไหน (ไม่เลือก = ทุกราคา)
+  const menuPrices = (x) => { if (x.type === 'cat') return []; const m = ((S.edit && S.edit.menu && S.edit.menu.items) || []).find((y) => y.id === x.id); return m && Array.isArray(m.prices) ? m.prices : []; };
+  const itemLbl = (x) => (x.type === 'cat' ? 'หมวด' : '') + x.name + (x.prices && x.prices.length ? ' (' + x.prices.join('/') + ')' : '');
+  const priceRange = (m) => { const ps = (m.prices || []).map((p) => Number(p.price)); return ps.length > 1 ? '฿' + fmt(Math.min(...ps)) + '–' + fmt(Math.max(...ps)) + ' (' + ps.length + ' ราคา)' : '฿' + fmt(m.price); };
+  const chipHtml = (kind, x, i, locked) => {
+    const ps = menuPrices(x); const multi = ps.length > 1;
+    const on = (n) => !x.prices || !x.prices.length || x.prices.includes(n);
+    const opts = multi ? '<span class="pz" role="group" aria-label="ราคาที่ใช้ได้ของ ' + esc(x.name) + '">' + ps.map((pr) => '<label><input type="checkbox" data-pz="' + kind + ':' + i + '" value="' + esc(pr.name) + '"' + (on(pr.name) ? ' checked' : '') + (locked ? ' disabled' : '') + '>' + esc(pr.name) + ' ฿' + fmt(pr.price) + '</label>').join('') + '</span>'
+      : (x.prices && x.prices.length ? ' · ' + esc(x.prices.join('/')) : '');
+    return '<span class="chip' + (x.type === 'cat' ? ' cat' : '') + (multi ? ' multi' : '') + '"><span>' + (x.type === 'cat' ? 'หมวด: ' : '') + esc(x.name) + (x.price !== undefined && !multi ? ' · ฿' + fmt(x.price) : '') + '</span>' + opts +
+      (locked ? '' : '<button type="button" class="x" data-a="pickDel" data-v="' + kind + ':' + i + '" aria-label="เอาออก">×</button>') + '</span>';
+  };
   function drawPick(kind) {
     const e = S.edit; if (!e || (e.kind !== 'coupon' && e.kind !== 'reward')) return;
     const list = kind === 'free' ? e.free : e.cond.items; const locked = kind === 'free' && e.locked;
@@ -383,14 +393,14 @@
     const cats = kind === 'cond' ? menu.categories.filter((x) => x.name.toLowerCase().includes(term) && !has('cat', x.id)).slice(0, 4) : [];
     const items = menu.items.filter((x) => (x.name.toLowerCase().includes(term) || String(x.category_name || '').toLowerCase().includes(term)) && !has('item', x.id)).slice(0, 10);
     out.innerHTML = cats.map((x) => '<button type="button" class="mi" data-a="pickAdd" data-v="' + kind + ':cat:' + esc(x.id) + '"><b>หมวด: ' + esc(x.name) + '</b></button>').join('') +
-      items.map((x) => '<button type="button" class="mi" data-a="pickAdd" data-v="' + kind + ':item:' + esc(x.id) + '"><span>' + esc(x.name) + '</span><span class="p">' + esc(x.category_name || '') + ' · ฿' + fmt(x.price) + '</span></button>').join('') ||
+      items.map((x) => '<button type="button" class="mi" data-a="pickAdd" data-v="' + kind + ':item:' + esc(x.id) + '"><span>' + esc(x.name) + '</span><span class="p">' + esc(x.category_name || '') + ' · ' + priceRange(x) + '</span></button>').join('') ||
       '<div class="muted" style="padding:8px 12px;font-size:13px">' + (menu.items.length ? 'ไม่พบเมนู "' + esc(q.value.trim()) + '"' : 'ยังไม่มีเมนูจาก POS') + '</div>';
   }
   // ส่วนที่กระทบคูปองที่ลูกค้าถืออยู่ (ใช้เทียบก่อน/หลังแก้)
   // ข้อความของฟรีตามจำนวนที่ฟรี (ภาพตัวอย่าง)
   const freeText = (b, list) => (list.length < 2 ? list[0].name + ' 1 ชิ้น'
-    : b.freeMode === 'all' ? list.map((x) => x.name).join(' + ') + ' อย่างละ 1' + (b.freeNeedAll ? ' (ต้องมีครบ)' : '')
-      : list.map((x) => x.name).join(' / ') + (b.freeMode === 'qty' ? ' รวม ' + (Number(b.freeQty) || 1) + ' ชิ้น' : ' 1 ชิ้น'));
+    : b.freeMode === 'all' ? list.map(itemLbl).join(' + ') + ' อย่างละ 1' + (b.freeNeedAll ? ' (ต้องมีครบ)' : '')
+      : list.map(itemLbl).join(' / ') + (b.freeMode === 'qty' ? ' รวม ' + (Number(b.freeQty) || 1) + ' ชิ้น' : ' 1 ชิ้น'));
   const discountKey = (b) => JSON.stringify([b.kind, b.type, Number(b.value) || 0, Number(b.maxDiscount) || 0, Number(b.min) || 0, b.useDays, String(b.code || '').toUpperCase(),
     (b.freeItems || []).map((x) => x.id), b.freeMode, b.freeMode === 'qty' ? Number(b.freeQty) || 1 : 1, !!b.freeNeedAll, b.condMode || '', (b.condItems || []).map((x) => (x.type || 'item') + ':' + x.id), Number(b.condQty) || 1, b.condScope || 'bill']);
   function couponForm(id) {
@@ -471,7 +481,7 @@
       '<div class="prev-sec"><b>เงื่อนไข</b>' + (b.kind === 'voucher' ? row('ใช้แทนเงิน', fmt(b.value) + ' บาท · เกินไม่ทอน') : row('ขั้นต่ำ', Number(b.min) ? fmt(b.min) + ' บาท' : 'ไม่มี')) + (b.type === 'pct' && Number(b.maxDiscount) ? row('ลดสูงสุด', fmt(b.maxDiscount) + ' บาท') : '') + row('ใช้ได้เมื่อ', daysText(b.useDays || 0) || '-') +
         ((b.kind === 'general' || b.kind === 'birthday' || b.autoSend) && b.tiers.length < TIER_KEYS.length ? row('ระดับ', tiersText(b.tiers)) : '') +
         (b.type === 'free' && S.edit.free.length ? row('ได้ฟรี', freeText(b, S.edit.free)) : '') +
-        (b.condMode && S.edit.cond.items.length ? row('ต้องมีในบิล', S.edit.cond.items.map((x) => (x.type === 'cat' ? 'หมวด' : '') + x.name).join(b.condMode === 'all' ? ' และ ' : ' หรือ ') + (Number(b.condQty) > 1 ? ' รวม ' + b.condQty + ' ชิ้น' : '')) : '') +
+        (b.condMode && S.edit.cond.items.length ? row('ต้องมีในบิล', S.edit.cond.items.map(itemLbl).join(b.condMode === 'all' ? ' และ ' : ' หรือ ') + (Number(b.condQty) > 1 ? ' รวม ' + b.condQty + ' ชิ้น' : '')) : '') +
         (b.autoSend ? row('รับได้', (Number(b.perMember) || 1) + ' ใบ ' + schedText({ kind: b.schedKind, day: Number(b.schedDay), date: b.schedDate, time: b.schedTime }).replace(/ เวลา .*/, '')) : '') +
         row('จำกัด', b.maxIssue ? fmt(b.maxIssue) + ' ใบ' : 'ไม่จำกัด') + '</div>';
   }
@@ -1303,6 +1313,15 @@
     const tf = e.target.closest && e.target.closest('form[data-f="tag"]'); if (tf) syncTagForm(tf);
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches && e.target.matches('tr[data-a="member"]')) e.target.click(); });
+  // เลือกราคาที่ใช้ได้ของเมนูในคูปอง/ของรางวัล · ติ๊กครบทุกราคา = ทุกราคา · ต้องเหลืออย่างน้อย 1 ราคา
+  document.addEventListener('change', (e) => {
+    const pz = e.target.dataset && e.target.dataset.pz; if (!pz || !S.edit) return;
+    const [kind, i] = pz.split(':'); const list = kind === 'free' ? S.edit.free : S.edit.cond.items; const x = list[Number(i)]; if (!x) return;
+    const boxes = [...document.querySelectorAll('input[data-pz="' + pz + '"]')]; const picked = boxes.filter((b) => b.checked).map((b) => b.value);
+    if (!picked.length) { e.target.checked = true; toast('เลือกอย่างน้อย 1 ราคา'); return; }
+    if (picked.length === boxes.length) delete x.prices; else x.prices = picked;
+    drawPick(kind); const f = document.querySelector('form[data-f="coupon"]'); if (f) syncCoupon(f); const rf = document.querySelector('form[data-f="reward"]'); if (rf) syncReward(rf);
+  });
   document.addEventListener('change', async (e) => {
     const f = e.target.closest && e.target.closest('form[data-f="reward"]'); if (!f) return;
     syncReward(f);

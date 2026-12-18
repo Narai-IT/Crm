@@ -174,13 +174,16 @@ export default function (r) {
     const t = await posTerminal(req);
     if (!Array.isArray(body.items) || body.items.length > 5000) throw bad('items_invalid', 'รายการเมนูไม่ถูกต้อง');
     const items = body.items.map((i) => ({ id: String(i.id || '').slice(0, 60), name: String(i.name || '').trim().slice(0, 300), category: i.category ? String(i.category).slice(0, 100) : null,
-      categoryName: i.categoryName ? String(i.categoryName).slice(0, 200) : null, price: Math.max(0, Number(i.price) || 0), active: i.active !== false })).filter((i) => i.id && i.name);
+      categoryName: i.categoryName ? String(i.categoryName).slice(0, 200) : null, price: Math.max(0, Number(i.price) || 0), active: i.active !== false,
+      // ราคาหลายแบบ [{name, price}] เช่น ปกติ/พิเศษ (ชื่อซ้ำเก็บอันแรก)
+      prices: (Array.isArray(i.prices) ? i.prices : []).map((p) => ({ name: String((p && p.name) || '').trim().slice(0, 60), price: Math.max(0, Number(p && p.price) || 0) }))
+        .filter((p, k, a) => p.name && a.findIndex((x) => x.name === p.name) === k).slice(0, 10) })).filter((i) => i.id && i.name);
     await tx(async (db) => {
       await db.q('UPDATE pos_menu_items SET is_active = false WHERE brand_id = $1', [t.brandId]);
       if (items.length) {
-        await db.q(`INSERT INTO pos_menu_items (brand_id, item_id, name, category, category_name, price, is_active, updated_at)
-          SELECT $1, x.id, x.name, x.category, x."categoryName", x.price, x.active, now() FROM jsonb_to_recordset($2::jsonb) AS x(id text, name text, category text, "categoryName" text, price numeric, active boolean)
-          ON CONFLICT (brand_id, item_id) DO UPDATE SET name = EXCLUDED.name, category = EXCLUDED.category, category_name = EXCLUDED.category_name, price = EXCLUDED.price, is_active = EXCLUDED.is_active, updated_at = now()`,
+        await db.q(`INSERT INTO pos_menu_items (brand_id, item_id, name, category, category_name, price, is_active, updated_at, prices)
+          SELECT $1, x.id, x.name, x.category, x."categoryName", x.price, x.active, now(), COALESCE(x.prices, '[]') FROM jsonb_to_recordset($2::jsonb) AS x(id text, name text, category text, "categoryName" text, price numeric, active boolean, prices jsonb)
+          ON CONFLICT (brand_id, item_id) DO UPDATE SET name = EXCLUDED.name, category = EXCLUDED.category, category_name = EXCLUDED.category_name, price = EXCLUDED.price, is_active = EXCLUDED.is_active, prices = EXCLUDED.prices, updated_at = now()`,
         [t.brandId, JSON.stringify(items)]);
       }
       await db.q('UPDATE brands SET menu_synced_at = now() WHERE id = $1', [t.brandId]);
