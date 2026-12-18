@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ตัวอย่างหน้าตา · คูปอง: สมาชิกที่ได้รับ และประวัติการใช้</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&family=Prompt:wght@500;600&display=swap">
+<style>
+/* หลังบ้าน CRM · ใช้บนคอมเป็นหลัก แต่เปิดบนมือถือได้ · สีหลักเปลี่ยนตามแบรนด์ที่เลือก (--a) */
+:root {
+  --a: #C7481A; --as: #FDEBE1; --ai: #8A3A16;
+  --bg: #F6F4F2; --card: #FFFFFF; --ink: #2A1D17; --muted: #6B5146; --line: #E6DDD6; --side: #22282B;
+  --good: #2F7D4F; --good-s: #E3F1E8; --bad: #B42318; --bad-s: #FCE8E6;
+  --f-display: 'Prompt', 'Noto Sans Thai', Tahoma, sans-serif;
+  --f-body: 'IBM Plex Sans Thai', 'Noto Sans Thai', Tahoma, sans-serif;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.5; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--a); outline-offset: 2px; }
+h1, h2, h3 { font-family: var(--f-display); font-weight: 600; margin: 0; }
+h1 { font-size: 22px; } h2 { font-size: 17px; }
+.num { font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+small { font-size: 13px; }
+[hidden] { display: none !important; }
+.center { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+
+/* ล็อกอิน */
+.login { width: 100%; max-width: 360px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 28px 24px; display: flex; flex-direction: column; gap: 14px; }
+
+/* โครงหน้า */
+.shell { display: grid; grid-template-columns: 220px 1fr; min-height: 100vh; }
+.side { background: var(--side); color: #E9E4E0; padding: 18px 12px; display: flex; flex-direction: column; gap: 4px; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+.side .logo { font-family: var(--f-display); font-weight: 600; font-size: 17px; padding: 4px 10px 14px; color: #fff; }
+.side button { all: unset; box-sizing: border-box; display: block; padding: 10px 12px; border-radius: 10px; cursor: pointer; }
+.side button:hover { background: rgba(255, 255, 255, 0.08); }
+.side button[aria-current="page"] { background: var(--a); color: #fff; font-weight: 600; }
+.side button:focus-visible { outline: 2px solid #fff; }
+.side .who { margin-top: auto; padding: 12px 10px 0; border-top: 1px solid rgba(255, 255, 255, 0.12); font-size: 13px; color: #BDB3AC; }
+.side .who button { padding: 6px 0; color: #fff; text-decoration: underline; }
+.main { padding: 22px 28px 60px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.top h1 { flex: 1; }
+.bpick { display: flex; gap: 6px; flex-wrap: wrap; }
+.bpick button { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 6px 14px; min-height: 40px; }
+.bpick button[aria-pressed="true"] { background: var(--a); border-color: var(--a); color: #fff; font-weight: 600; }
+.dpick { display: flex; gap: 10px 16px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.dpday { display: flex; gap: 6px; align-items: center; font-size: 14px; color: var(--muted); }
+.dpday input { min-height: 40px; border: 1px solid var(--line); border-radius: 10px; padding: 4px 10px; font: inherit; background: var(--card); color: inherit; }
+.dprange { margin: -4px 0 0; font-size: 14px; }
+
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+.card .hd { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.card .hd h2 { flex: 1; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+.kpi { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
+.kpi b { display: block; font-family: var(--f-display); font-size: 24px; }
+
+.btn { border: 0; border-radius: 10px; min-height: 40px; padding: 8px 16px; background: var(--a); color: #fff; font-weight: 600; }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn.ghost { background: var(--card); color: var(--ink); border: 1px solid var(--line); }
+.btn.danger { background: var(--bad-s); color: var(--bad); }
+.btn.good { background: var(--good-s); color: var(--good); }
+.btn.sm { min-height: 34px; padding: 4px 12px; font-size: 14px; }
+.link { all: unset; cursor: pointer; color: var(--ai); font-weight: 600; }
+.link:focus-visible { outline: 2px solid var(--a); }
+
+.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tbl th, .tbl td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.tbl th { font-weight: 600; color: var(--muted); font-size: 13px; }
+.tbl td.r, .tbl th.r { text-align: right; }
+.tbl tr.off td { color: var(--muted); }
+.wrap { overflow-x: auto; }
+.pill { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: var(--good-s); color: var(--good); white-space: nowrap; }
+.pill.off { background: #EEE9E5; color: var(--muted); }
+.pill.warn { background: #FFF3D6; color: #8A5A00; }
+
+/* ฟอร์ม */
+form.grid, .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; align-items: end; }
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field label { font-size: 13px; font-weight: 600; color: var(--muted); }
+.field input, .field select, .field textarea { min-height: 40px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: #fff; }
+.field textarea { min-height: 80px; resize: vertical; }
+.field .hint { font-size: 12px; color: var(--muted); }
+.check { display: flex; gap: 8px; align-items: center; min-height: 36px; }
+fieldset .check { min-height: 32px; }
+.check input { width: 18px; height: 18px; accent-color: var(--a); }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; grid-column: 1 / -1; }
+.err { color: var(--bad); background: var(--bad-s); border-radius: 10px; padding: 8px 12px; font-size: 14px; }
+.note { background: var(--as); color: var(--ai); border-radius: 10px; padding: 10px 14px; font-size: 14px; }
+
+/* หน้าต่างแก้ไข */
+.scrim { position: fixed; inset: 0; background: rgba(20, 15, 12, 0.45); z-index: 20; }
+.dialog { position: fixed; z-index: 21; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; background: var(--card); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 18px; border-radius: 12px; z-index: 30; max-width: calc(100vw - 32px); }
+
+@media (max-width: 760px) {
+  .shell { grid-template-columns: 1fr; }
+  .side { position: static; height: auto; flex-direction: row; flex-wrap: wrap; padding: 10px 16px; }
+  .side .logo { width: 100%; padding: 4px 0 6px; }
+  .side button { padding: 8px 10px; }
+  .side .who { width: 100%; margin-top: 4px; padding: 8px 0 0; }
+  .main { padding: 16px; }
+}
+
+/* คูปอง */
+.thumb { width: 72px; height: 24px; object-fit: cover; border-radius: 4px; display: block; background: var(--as); }
+.thumb.badge { display: grid; place-items: center; color: var(--ai); font-weight: 600; font-size: 12px; }
+.keybox { display: flex; gap: 8px; align-items: stretch; }
+.keybox code { flex: 1; min-width: 0; background: var(--bg); border: 1px dashed var(--a); border-radius: 10px; padding: 10px 12px; font-size: 14px; word-break: break-all; user-select: all; }
+.keywarn { background: #FFF4E5; color: #8A4B00; border-radius: 10px; padding: 10px 12px; font-size: 13px; line-height: 1.6; }
+.dialog.wide { width: min(980px, calc(100vw - 32px)); }
+.coupon-ed { display: grid; grid-template-columns: 1fr 300px; gap: 20px; align-items: start; }
+.ed-form { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.ed-form fieldset { border: 0; padding: 0; margin: 0; }
+.ed-form legend, .ed-form .lbl { font-size: 13px; font-weight: 600; color: var(--muted); padding: 0; margin-bottom: 4px; }
+.segr { display: flex; flex-wrap: wrap; border: 1px solid var(--a); border-radius: 10px; overflow: hidden; }
+.segr label { flex: 1; min-width: 80px; }
+.segr input { position: absolute; opacity: 0; }
+.segr span { display: block; text-align: center; padding: 9px 6px; cursor: pointer; font-weight: 600; color: var(--ai); }
+.segr input:checked + span { background: var(--a); color: #fff; }
+.segr input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: -3px; }
+.segr input:disabled + span { cursor: not-allowed; opacity: 0.7; }
+.row-in { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.row-in input[type="date"], .row-in input[type="number"] { min-height: 40px; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; background: #fff; }
+.check.day { min-width: 52px; }
+.upl { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+.upl-img { width: 240px; aspect-ratio: 3 / 1; border: 1px dashed var(--line); border-radius: 10px; display: grid; place-items: center; overflow: hidden; background: #FAF8F6; color: var(--muted); font-size: 13px; }
+.upl-img img { width: 100%; height: 100%; object-fit: cover; }
+.upl-side { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; max-width: 260px; }
+.upl-side .btn { display: inline-flex; align-items: center; cursor: pointer; }
+.sr { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+label.btn:has(+ .sr:focus-visible) { outline: 2px solid var(--a); outline-offset: 2px; }
+details.adv { border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 12px; }
+details.adv > summary { cursor: pointer; font-weight: 600; color: var(--ai); margin-bottom: 10px; }
+details.adv[open] > *:not(summary) { margin-bottom: 12px; }
+.ed-prev { position: sticky; top: 0; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.phone { width: 270px; border: 10px solid #22282B; border-radius: 30px; overflow: hidden; background: var(--bg); min-height: 480px; }
+.phone-top { background: var(--a); color: #fff; text-align: center; font-size: 13px; font-weight: 600; padding: 10px 6px; }
+.prev-img { width: 100%; aspect-ratio: 3 / 1; object-fit: cover; display: block; }
+.prev-img.ph { display: grid; place-items: center; background: var(--as); color: var(--ai); font-family: var(--f-display); font-size: 26px; }
+.prev-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; background: #fff; }
+.prev-body p { margin: 0; font-size: 12px; color: var(--muted); white-space: pre-line; }
+.prev-btn { align-self: stretch; text-align: center; background: var(--a); color: #fff; border-radius: 8px; padding: 6px; font-size: 13px; font-weight: 600; }
+.prev-sec { padding: 8px 12px; border-top: 1px solid var(--line); background: #fff; font-size: 12px; display: flex; flex-direction: column; gap: 2px; }
+.prev-sec .kv { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); }
+.prev-sec .kv span:last-child { color: var(--ink); text-align: right; }
+@media (max-width: 860px) { .coupon-ed { grid-template-columns: 1fr; } .ed-prev { position: static; } }
+
+/* กฎแต้ม: แบ่งหมวด หัวข้อซ้าย ช่องกรอกขวา */
+.card.rules { max-width: 1080px; }
+.rsec { display: grid; grid-template-columns: 220px 1fr; gap: 12px 24px; padding: 18px 0; border-top: 1px solid var(--line); }
+.card.rules h2 + .rsec { border-top: 0; padding-top: 6px; }
+.rsec-h h3 { margin: 0 0 4px; font-size: 15px; }
+.rsec-h small { display: block; line-height: 1.5; }
+.rgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 16px; align-items: start; }
+.rgrid .check { min-height: 40px; margin-top: 23px; }
+.rules-foot { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 16px; }
+@media (max-width: 1000px) { .rsec { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .rgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rgrid .check { grid-column: 1 / -1; margin-top: 0; } }
+
+/* ของรางวัล: รูปซ้าย ช่องกรอกขวา (หัวข้อชิดขวาเหมือนฟอร์มทั่วไป) */
+.rw-ed { display: grid; grid-template-columns: 240px 1fr; gap: 24px; }
+.rw-img { display: flex; flex-direction: column; gap: 10px; }
+.upl-img.sq { width: 100%; aspect-ratio: 1 / 1; font-size: 15px; }
+.rw-fields { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.rw-fields [data-rk] { display: flex; flex-direction: column; gap: 10px; }
+.rw-fields [data-rk][hidden] { display: none; }
+.rw-row { display: grid; grid-template-columns: 120px 1fr; gap: 12px; align-items: center; }
+.rw-row > label { font-size: 13px; font-weight: 600; color: var(--muted); text-align: right; }
+.rw-row input:not([type=checkbox]):not([type=radio]), .rw-row select, .rw-row textarea { min-height: 38px; border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; background: #fff; max-width: 100%; }
+.rw-row input[name=name], .rw-row textarea, .rw-row select[name=templateId] { width: 100%; }
+.rw-row textarea { min-height: 90px; resize: vertical; }
+.rw-row .hint { display: block; font-size: 12px; color: var(--muted); margin-top: 4px; }
+.rw-row input:disabled, .rw-row select:disabled { opacity: .45; }
+.rw-inline { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
+.rw-inline .check { min-height: 32px; }
+.sm-in { width: 90px; }
+.rw-name { display: flex; align-items: center; gap: 8px; }
+.rw-name img { width: 36px; height: 36px; border-radius: 8px; object-fit: cover; }
+@media (max-width: 760px) { .rw-ed { grid-template-columns: 1fr; } .rw-img { max-width: 220px; } .rw-row { grid-template-columns: 1fr; gap: 4px; } .rw-row > label { text-align: left; } }
+
+/* ---------- สมาชิก: รายการซ้าย รายละเอียดขวา ---------- */
+.mtop { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+.mtop .srch { display: flex; flex: 1 1 260px; max-width: 360px; }
+.mtop .srch input { flex: 1; min-width: 0; min-height: 40px; border: 1px solid var(--line); border-right: 0; border-radius: 10px 0 0 10px; padding: 8px 12px; background: #fff; }
+.mtop .srch .btn { border-radius: 0 10px 10px 0; }
+.mtop select { min-height: 40px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: #fff; max-width: 200px; }
+.mtop .sp { flex: 1; }
+.mwrap { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(340px, 1fr); gap: 16px; align-items: start; }
+.mlist { background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.mlist .wrap { margin: 0; }
+.mtbl thead th { background: var(--side); color: #fff; }
+.mtbl tbody tr { cursor: pointer; }
+.mtbl tbody tr:hover td { background: #FBF7F4; }
+.mtbl tbody tr.sel td { background: var(--as); }
+.mtbl tbody tr:focus-visible { outline: 2px solid var(--a); outline-offset: -2px; }
+.mname { display: flex; align-items: center; gap: 10px; }
+.mname b { display: block; font-weight: 600; }
+.mtags { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
+.mnote { color: var(--muted); max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nowrap { white-space: nowrap; }
+.av { width: 32px; height: 32px; flex: none; border-radius: 50%; object-fit: cover; background: var(--as); color: var(--ai); display: inline-grid; place-items: center; font-weight: 700; font-size: 14px; }
+.av.big { width: 52px; height: 52px; font-size: 20px; }
+.tierp { font-size: 12px; font-weight: 700; border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
+.tierp.SILVER { background: #EEF1F4; color: #4A5561; } .tierp.GOLD { background: #FBF1D6; color: #7A560B; } .tierp.PLATINUM { background: #E9E6F5; color: #4B3F8A; }
+.tagc { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
+.tagc button { border: 0; background: none; padding: 0 0 0 2px; font-size: 14px; line-height: 1; color: inherit; opacity: .7; }
+.tagc.blue { background: #E4F0FB; color: #1D5A8A; } .tagc.green { background: #E3F1E8; color: #276B43; } .tagc.orange { background: #FDEBDD; color: #93430F; }
+.tagc.red { background: #FCE8E6; color: #9E2016; } .tagc.purple { background: #EEE8FA; color: #563E92; } .tagc.gray { background: #EEEDEC; color: #55504C; }
+.pager { display: flex; justify-content: center; align-items: center; gap: 8px; padding: 10px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); flex-wrap: wrap; }
+.mdet { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+.mhd { display: flex; gap: 12px; align-items: center; }
+.mhd .nm { font-family: var(--f-display); font-weight: 700; font-size: 17px; overflow-wrap: anywhere; }
+.mhd .sub { font-size: 13px; color: var(--muted); }
+.mtagrow { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 10px 0 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.tagadd { font-size: 12px; border: 1px dashed var(--line); border-radius: 999px; padding: 3px 10px; background: #fff; color: var(--muted); }
+.tagpick { display: flex; gap: 6px; flex-wrap: wrap; width: 100%; }
+.tagpick select, .tagpick input { min-height: 34px; border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; background: #fff; flex: 1 1 120px; min-width: 0; }
+.tabs3 { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--a); border-radius: 10px; overflow: hidden; margin-bottom: 14px; }
+.tabs3 button { border: 0; background: #fff; padding: 8px 4px; font-weight: 700; color: var(--ai); }
+.tabs3 button + button { border-left: 1px solid var(--a); }
+.tabs3 button[aria-selected="true"] { background: var(--a); color: #fff; }
+.kvx { display: grid; grid-template-columns: 120px 1fr; gap: 10px 12px; align-items: center; font-size: 14px; }
+.kvx > span:nth-child(odd) { color: var(--muted); text-align: right; font-size: 13px; }
+.kvx b.n { font-family: var(--f-display); font-size: 17px; }
+.mnote-f { display: flex; gap: 6px; align-items: flex-end; }
+.mnote-f textarea { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; resize: vertical; background: #FBF9F7; }
+.minline { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; }
+.minline label { color: var(--muted); font-weight: 600; min-width: 64px; }
+.minline select, .minline input { min-height: 34px; border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; background: #fff; }
+.minline select { flex: 1; min-width: 0; }
+.chips { display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+.chips button { font-size: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 3px 12px; background: #fff; }
+.chips button[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+.act .r { display: flex; justify-content: space-between; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.act .r small { color: var(--muted); display: block; }
+.act .plus { color: var(--good); font-weight: 700; } .act .minus { color: var(--bad); font-weight: 700; }
+.tagmgr { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(280px, 1fr); gap: 20px; align-items: start; }
+.tagform { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: #FBF9F7; }
+.h3 { font-size: 15px; margin: 0 0 8px; }
+.linkb { border: 0; background: none; color: var(--ai); text-decoration: underline; font-weight: 700; padding: 0; }
+@media (max-width: 1100px) { .mwrap { grid-template-columns: 1fr; } .mdet { position: static; max-height: none; } }
+@media (max-width: 760px) { .tagmgr { grid-template-columns: 1fr; } .kvx { grid-template-columns: 1fr; gap: 2px 0; } .kvx > span:nth-child(odd) { text-align: left; margin-top: 6px; } }
+.tagform fieldset { border: 0; padding: 0; margin: 0; min-width: 0; } .tagform legend { font-size: 13px; font-weight: 600; color: var(--muted); padding: 0; margin-bottom: 4px; }
+
+/* ริชเมนู LINE */
+.rm { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(340px, 1fr); gap: 16px; align-items: start; }
+.rm-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.rm-side { position: sticky; top: 16px; }
+.rm-step { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rm-step i { font-style: normal; width: 26px; height: 26px; border-radius: 50%; background: var(--a); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 14px; }
+.rm-step h2 { flex: 1; font-size: 17px; }
+.rm-lays { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; }
+.rm-lay { border: 1.5px solid var(--line); border-radius: 12px; padding: 8px; background: #fff; display: flex; flex-direction: column; gap: 4px; text-align: left; }
+.rm-lay.on { border-color: var(--a); box-shadow: 0 0 0 3px var(--as); }
+.rm-lay b { font-size: 13px; } .rm-lay small { font-size: 12px; color: var(--muted); }
+.rm-g { position: relative; display: block; width: 100%; }
+.rm-g i { position: absolute; box-sizing: border-box; border: 2px solid #fff; background: #E9DDD4; border-radius: 4px; font-style: normal; font-size: 10px; font-weight: 700; color: var(--ai); display: grid; place-items: center; }
+.rm-lay.on .rm-g i { background: var(--as); }
+.rm-drop { border: 2px dashed var(--line); border-radius: 12px; padding: 12px 14px; display: flex; align-items: center; gap: 14px; background: #FBF8F6; flex-wrap: wrap; }
+.rm-drop img { width: 130px; border-radius: 8px; border: 1px solid var(--line); }
+.rm-empty { width: 130px; aspect-ratio: 2500 / 1686; border-radius: 8px; background: #EFE7E1; display: grid; place-items: center; font-size: 12px; color: var(--muted); }
+.rm-info { flex: 1; min-width: 180px; display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+.rm-info .ok { color: #1E7A46; font-weight: 600; }
+.rm-file { cursor: pointer; display: inline-flex; align-items: center; }
+.rm-acts { display: flex; flex-direction: column; gap: 8px; }
+.rm-act { display: grid; grid-template-columns: 30px minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 8px; align-items: center; border-radius: 10px; padding: 4px; }
+.rm-act.sel { background: var(--as); }
+.rm-act select, .rm-act input { min-height: 38px; border: 1px solid var(--line); border-radius: 9px; padding: 6px 8px; background: #fff; min-width: 0; }
+.rm-auto { font-size: 13px; }
+.rm-zl { width: 28px; height: 28px; border-radius: 50%; background: #06C755; color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 14px; }
+.rm-pv { position: relative; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: #EFE7E1; }
+.rm-pv img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.rm-z { position: absolute; border: 2px solid rgba(255, 255, 255, 0.9); background: rgba(0, 0, 0, 0.12); padding: 6px; display: flex; align-items: flex-start; cursor: pointer; }
+.rm-z b { background: #06C755; color: #fff; border-radius: 50%; width: 28px; height: 28px; display: grid; place-items: center; font-size: 14px; }
+.rm-z em { font-style: normal; position: absolute; right: 6px; bottom: 6px; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 11px; border-radius: 6px; padding: 1px 6px; }
+.rm-z.sel { background: rgba(199, 72, 26, 0.3); border: 3px solid #FFE16B; }
+.rm-phone { width: 260px; max-width: 100%; margin: 0 auto; border: 9px solid #1d1d1f; border-radius: 30px; overflow: hidden; background: #8CABD9; }
+.rm-chat { height: 120px; padding: 12px; } .rm-chat span { display: inline-block; background: #fff; border-radius: 14px; padding: 7px 10px; font-size: 12px; max-width: 85%; }
+.rm-phone img { display: block; width: 100%; } .rm-noimg { background: #EFE7E1; }
+.rm-bar { background: #fff; border-top: 1px solid #ddd; text-align: center; font-size: 12px; padding: 6px; color: #333; }
+.rm-foot { display: flex; gap: 8px; flex-wrap: wrap; }
+.rm-hist { display: flex; flex-direction: column; gap: 10px; }
+.rm-h { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px; border: 1px solid var(--line); border-radius: 12px; }
+.rm-h.on { border-color: var(--a); background: #FFFAF7; }
+.rm-h img { width: 120px; border-radius: 8px; border: 1px solid var(--line); display: block; }
+.rm-h > div { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+@media (max-width: 1000px) { .rm { grid-template-columns: 1fr; } .rm-side { position: static; } }
+@media (max-width: 640px) { .rm-act { grid-template-columns: 30px minmax(0, 1fr); } .rm-act > :last-child { grid-column: 2; } .rm-h { grid-template-columns: 80px minmax(0, 1fr); } .rm-h img { width: 80px; } .rm-h .btn { grid-column: 1 / -1; } }
+.rm-live { max-width: 720px; } .rm-live .rm-z { cursor: default; }
+
+/* คูปองของขวัญส่งอัตโนมัติ + ระดับ Diamond */
+.tierp.DIAMOND { background: #E3F4FA; color: #0E5A73; }
+.gift-sec { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; gap: 10px; }
+.gift-auto { display: flex; flex-direction: column; gap: 10px; }
+.gift-sec select, .gift-sec input[type="time"], .gift-sec input[type="number"], .gift-sec input[type="date"], fieldset[data-show="aud"] select { min-height: 40px; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; background: #fff; }
+.round-box { background: #F4FBF6; border: 1px dashed #4CAF7A; border-radius: 10px; padding: 8px 12px; font-size: 14px; }
+.rounds summary { cursor: pointer; font-weight: 600; color: var(--ai); }
+.rounds .tbl { margin-top: 6px; font-size: 13px; }
+.check.tierc { border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; }
+
+/* ของฟรีจากเมนู POS + เงื่อนไขสินค้า */
+.mpick { border: 1px solid var(--line); border-radius: 10px; background: #fff; overflow: hidden; }
+.mpick .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px; }
+.mpick .chip { display: inline-flex; align-items: center; gap: 4px; background: #FBF8F6; border: 1px solid var(--line); border-radius: 999px; padding: 3px 4px 3px 10px; font-size: 13px; }
+.mpick .chip.cat { background: var(--as); border-color: var(--as); color: var(--ai); font-weight: 600; }
+.mpick .chip .x { border: 0; background: none; color: var(--muted); font-size: 15px; padding: 0 6px; cursor: pointer; }
+.mpick .mp-q { width: 100%; border: 0; border-top: 1px solid var(--line); padding: 9px 12px; font-size: 14px; min-height: 40px; }
+.mp-list { max-height: 240px; overflow-y: auto; }
+.mp-list .mi { display: flex; width: 100%; gap: 10px; align-items: center; text-align: left; border: 0; border-top: 1px solid #F1ECE8; background: #fff; padding: 8px 12px; font-size: 14px; cursor: pointer; }
+.mp-list .mi:hover, .mp-list .mi:focus-visible { background: var(--as); }
+.mp-list .mi .p { margin-left: auto; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.cond-sec { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; gap: 10px; }
+.cond-body { display: flex; flex-direction: column; gap: 10px; }
+.cond-sec input[type="number"] { min-height: 40px; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; background: #fff; }
+
+/* ของฟรีหลายรายการ: ฟรีกี่ชิ้น */
+.free-mode { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.free-mode .lbl { font-size: 13px; font-weight: 600; color: var(--muted); }
+.fopt { display: flex; gap: 10px; align-items: flex-start; background: #fff; border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; cursor: pointer; }
+.fopt:has(input[type="radio"]:checked) { border-color: var(--a); box-shadow: 0 0 0 3px var(--as); }
+.fopt input[type="radio"] { margin-top: 4px; accent-color: var(--a); }
+.fopt b { display: block; font-size: 14px; } .fopt small { color: var(--muted); font-size: 13px; }
+.fopt input[type="number"] { width: 70px; min-height: 32px; border: 1px solid var(--line); border-radius: 8px; padding: 2px 8px; margin: 0 4px; }
+
+/* ของรางวัลแบบทั่วไป: ของฟรีจากเมนู POS + เงื่อนไขสินค้า (ใช้ชุดเดียวกับหน้าคูปอง) */
+.rw-items { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 4px 132px; }
+@media (max-width: 760px) { .rw-items { padding-left: 0; } }
+
+/* หน้าสมาชิก: คูปองจากการแลกแต้ม (ยกเลิกคืนแต้มได้) */
+.rdm { display: flex; flex-direction: column; gap: 6px; }
+.rdm-r { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+
+/* ---- ส่วนที่เพิ่มสำหรับหน้ารายละเอียดคูปอง ---- */
+.mock-bar { background: #2A1D17; color: #fff; font-size: 13px; padding: 6px 14px; text-align: center; }
+.back { all: unset; cursor: pointer; color: var(--ai); font-weight: 600; font-size: 14px; }
+.back:hover { text-decoration: underline; }
+.cd-head { display: grid; grid-template-columns: 120px 1fr auto; gap: 16px; align-items: center; }
+.cd-badge { width: 120px; height: 72px; border-radius: 10px; background: var(--as); color: var(--ai); display: grid; place-items: center; font-family: var(--f-display); font-size: 22px; font-weight: 600; }
+.cd-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cd-meta h2 { font-size: 20px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.cd-meta .facts { display: flex; gap: 4px 14px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.cd-act { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.kpi small { color: var(--muted); }
+.kpi .bar { height: 6px; border-radius: 999px; background: #EEE9E5; margin-top: 8px; overflow: hidden; }
+.kpi .bar i { display: block; height: 100%; background: var(--good); border-radius: 999px; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: -4px 0 0; }
+.tabs button { border: 0; background: none; padding: 10px 14px; font-weight: 600; color: var(--muted); border-bottom: 3px solid transparent; margin-bottom: -1px; }
+.tabs button[aria-selected="true"] { color: var(--ai); border-bottom-color: var(--a); }
+.tbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.tbar input[type="search"], .tbar select { min-height: 40px; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; background: #fff; }
+.tbar input[type="search"] { flex: 1; min-width: 220px; }
+.tbar .chips { margin: 0; }
+.mem b { display: block; }
+.mem small { color: var(--muted); }
+.mem a { color: inherit; text-decoration: none; }
+.mem a:hover b { color: var(--ai); text-decoration: underline; }
+.tier { display: inline-block; font-size: 11px; font-weight: 600; padding: 0 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); margin-left: 4px; vertical-align: 1px; }
+.tier.GOLD { border-color: #D9B44A; color: #8A6A00; background: #FFF8E1; }
+.tier.PLATINUM { border-color: #9AA5B1; color: #4A5562; background: #F1F4F7; }
+.code { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 600; font-size: 13px; }
+.pill.used { background: #E6EEF8; color: #1F4E85; }
+.pill.bad { background: var(--bad-s); color: var(--bad); }
+.pager { display: flex; gap: 8px; align-items: center; justify-content: space-between; font-size: 13px; color: var(--muted); }
+.pager div { display: flex; gap: 6px; }
+.split { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.split .s { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font-size: 13px; }
+.split .s b { font-family: var(--f-display); font-size: 18px; display: block; }
+.r-note { font-size: 12px; color: var(--muted); }
+.link { all: unset; cursor: pointer; color: var(--ai); font-weight: 600; }
+.link:hover { text-decoration: underline; }
+.tbl tbody tr.click { cursor: pointer; }
+.tbl tbody tr.click:hover td { background: #FBF7F4; }
+.new { display: inline-block; font-size: 11px; font-weight: 700; color: #fff; background: var(--a); border-radius: 6px; padding: 0 6px; margin-left: 6px; vertical-align: 1px; }
+@media (max-width: 760px) { .cd-head { grid-template-columns: 1fr; } .cd-act { justify-content: flex-start; } }
+</style>
+</head>
+<body>
+<div class="mock-bar">ตัวอย่างหน้าตา (ข้อมูลสมมติ) · กดชื่อคูปองหรือปุ่ม "ผู้ได้รับ / ประวัติ" เพื่อเปิดหน้ารายละเอียด</div>
+<div id="app"></div>
+<script>
+(function () {
+  'use strict';
+  const TH_M = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmt = (n) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  const date = (t) => { if (!t) return '-'; const d = new Date(t); return d.getDate() + ' ' + TH_M[d.getMonth()] + ' ' + String(d.getFullYear() + 543).slice(2); };
+  const time = (t) => new Date(t).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+  const dt = (t) => (t ? date(t) + ' ' + time(t) : '-');
+
+  // ---------- ข้อมูลสมมติ ----------
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const pick = (a) => a[Math.floor(rnd() * a.length)];
+  const NOW = new Date('2026-12-18T14:30:00+07:00').getTime(); const DAY = 864e5;
+  const FIRST = ['สมชาย', 'สุดารัตน์', 'วรวุฒิ', 'กมลชนก', 'ธนพล', 'ปิยะนุช', 'อรอุมา', 'ณัฐวุฒิ', 'พิมพ์ชนก', 'ชยพล', 'ศิริพร', 'อนุชา', 'จิราภรณ์', 'ภานุวัฒน์', 'กัญญารัตน์', 'วีรยุทธ', 'นภัสสร', 'ธีรเดช', 'รัชนี', 'เกียรติศักดิ์'];
+  const LAST = ['ใจดี', 'ศรีสุข', 'ทองคำ', 'วงศ์ไทย', 'แก้วมณี', 'บุญมา', 'พรหมวงศ์', 'สายทอง', 'มีสุข', 'รุ่งเรือง'];
+  const BRANCHES = ['หำไหล สาขา 1', 'หำไหล สาขา 2', 'หำไหล สาขา 3'];
+  const STAFF = ['S004 ผู้จัดการ สาขา 1', 'S005 แคชเชียร์ สาขา 1', 'POS สาขา 2', 'POS สาขา 3'];
+  const TIERS = ['SILVER', 'SILVER', 'SILVER', 'GOLD', 'GOLD', 'PLATINUM'];
+  const SRC = { welcome: 'ต้อนรับสมาชิกใหม่', redeem: 'แลกแต้ม', campaign: 'ส่งตามรอบอัตโนมัติ', code: 'กรอกโค้ด', birthday: 'วันเกิด', manual: 'พนักงานมอบให้' };
+  const ST = { ready: ['ยังไม่ใช้', 'pill'], used: ['ใช้แล้ว', 'pill used'], expired: ['หมดอายุ', 'pill off'], void: ['ยกเลิก', 'pill bad'] };
+
+  const COUPONS = [
+    { id: 11, title: 'ส่วนลด 10% บิลแรก', badge: '-10%', kind: 'ต้อนรับ', value: '10% สูงสุด 100 บาท', valid: '30 วันหลังได้รับ', state: ['เปิดใช้งาน', 'pill'], src: ['welcome'], issued: 58, pct: 10, cap: 100 },
+    { id: 12, title: 'ของขวัญสมาชิก Gold ประจำเดือน', badge: 'ฟรี', kind: 'ของขวัญ', value: 'ซุปฟักตุ๋นฟรี (มูลค่า 40 บาท)', valid: '14 วันหลังได้รับ', state: ['เปิดใช้งาน', 'pill'], src: ['campaign', 'campaign', 'campaign', 'manual'], issued: 46, fixed: 40, sched: 'ส่งทุกวันที่ 1 ของเดือน เวลา 09:00', tiers: ['GOLD', 'GOLD', 'PLATINUM'] },
+    { id: 13, title: 'ลด 20 บาท ปีใหม่', badge: '฿20', kind: 'กรอกโค้ด', code: 'NEWYEAR27', value: '20 บาท · ขั้นต่ำ 150 บาท', valid: '15 ธ.ค. 69 - 15 ม.ค. 70', state: ['เปิดใช้งาน', 'pill'], src: ['code'], issued: 37, fixed: 20 },
+    { id: 14, title: 'สุขสันต์วันเกิด ข้าวมันไก่ฟรี', badge: 'ฟรี', kind: 'วันเกิด', value: 'ข้าวมันไก่หำไหลฟรี (มูลค่า 70 บาท)', valid: '30 วันหลังได้รับ', state: ['เปิดใช้งาน', 'pill'], src: ['birthday'], issued: 24, fixed: 70 },
+    { id: 15, title: 'ส่วนลด 50 บาท (แลกแต้ม)', badge: '฿50', kind: 'ทั่วไป', value: '50 บาท · ขั้นต่ำ 200 บาท', valid: '30 วันหลังได้รับ', state: ['ปิด', 'pill off'], src: ['redeem'], issued: 19, fixed: 50 }
+  ];
+  function genRows(c) {
+    seed = c.id * 97;
+    const rows = [];
+    for (let i = 0; i < c.issued; i++) {
+      const issuedAt = NOW - Math.floor(rnd() * 45 * DAY) - Math.floor(rnd() * 10 * 3600e3);
+      const exp = issuedAt + (c.kind === 'ของขวัญ' ? 14 : 30) * DAY;
+      const r = rnd(); let status = r < 0.5 ? 'used' : r < 0.82 ? 'ready' : r < 0.96 ? 'expired' : 'void';
+      if (status === 'ready' && exp < NOW) status = 'expired';
+      if (status === 'expired' && exp > NOW) status = 'ready';
+      const fn = pick(FIRST); const ln = pick(LAST); const src = pick(c.src);
+      const row = {
+        code: 'HL-' + Math.floor(rnd() * 36 ** 4).toString(36).toUpperCase().padStart(4, '0'),
+        member: fn + ' ' + ln, mid: 'M' + String(10000 + Math.floor(rnd() * 89999)), phone: '08' + Math.floor(rnd() * 10) + '-xxx-' + String(Math.floor(rnd() * 9999)).padStart(4, '0'),
+        tier: pick(c.tiers || TIERS), src, srcRef: src === 'manual' ? 'โดย ' + pick(['S003', 'S004']) : src === 'campaign' ? 'รอบ 1 ' + TH_M[new Date(issuedAt).getMonth()] : src === 'redeem' ? '500 แต้ม' : src === 'code' ? c.code : '',
+        issuedAt, exp, status
+      };
+      if (status === 'used') {
+        row.usedAt = issuedAt + Math.floor(rnd() * 12 * DAY) + 3600e3; if (row.usedAt > NOW) row.usedAt = NOW - Math.floor(rnd() * 20 * 3600e3) - 1800e3; if (row.usedAt < issuedAt) row.usedAt = issuedAt + 1800e3;
+        row.branch = pick(BRANCHES); row.staff = pick(STAFF);
+        row.bill = 'B' + new Date(row.usedAt).toISOString().slice(2, 10).replace(/-/g, '') + '-' + String(Math.floor(rnd() * 900) + 100);
+        row.total = Math.round((90 + rnd() * 600) / 5) * 5;
+        row.disc = c.pct ? Math.min(c.cap, Math.round(row.total * c.pct / 100)) : c.fixed;
+      }
+      if (status === 'void') { row.voidAt = issuedAt + 2 * DAY; row.voidBy = 'S003'; row.voidWhy = pick(['ลูกค้ายกเลิกการแลก คืนแต้มแล้ว', 'มอบผิดคน']); }
+      rows.push(row);
+    }
+    return rows.sort((a, b) => b.issuedAt - a.issuedAt);
+  }
+  COUPONS.forEach((c) => { c.rows = genRows(c); c.used = c.rows.filter((r) => r.status === 'used').length; });
+
+  // ---------- state ----------
+  const S = { view: 'list', id: null, tab: 'members', st: 'all', src: '', q: '', page: 1 };
+  const $app = document.getElementById('app');
+
+  function shell(inner) {
+    const menu = ['ภาพรวม', 'ของรางวัล', 'คูปอง', 'กฎแต้ม', 'สมาชิก', 'อนุมัติแต้ม', 'สาขา', 'ริชเมนู LINE', 'ผู้ใช้และสิทธิ์', 'ประวัติการแก้ไข', 'LOG API'];
+    return '<div class="shell"><nav class="side" aria-label="เมนูหลังบ้าน"><div class="logo">หลังบ้าน CRM</div>' +
+      menu.map((m) => '<button' + (m === 'คูปอง' ? ' aria-current="page" data-a="list"' : '') + '>' + m + '</button>').join('') +
+      '<div class="who">ผู้จัดการแบรนด์ หำไหล · S003</div></nav>' +
+      '<main class="main"><div class="top"><h1>คูปอง</h1><div class="bpick"><button aria-pressed="false">ข้าน้อยขอชาบู</button><button aria-pressed="false">Wakame</button><button aria-pressed="true">หำไหล</button></div></div>' + inner + '</main></div>';
+  }
+
+  // ---------- หน้ารายการคูปอง (ของเดิม + ทางเข้าใหม่) ----------
+  function listView() {
+    return '<div class="card"><div class="hd"><h2>คูปอง ข้าวมันไก่หำไหล</h2><button class="btn">+ สร้างคูปอง</button></div>' +
+      '<div class="wrap"><table class="tbl"><thead><tr><th></th><th>คูปอง</th><th>ประเภท</th><th>ส่วนลด</th><th>ใช้ได้</th><th class="r">แจก / ใช้แล้ว</th><th>สถานะ</th><th></th></tr></thead><tbody>' +
+      COUPONS.map((c) => '<tr class="' + (c.state[1] === 'pill' ? '' : 'off') + '"><td><span class="thumb badge">' + esc(c.badge) + '</span></td>' +
+        '<td><button class="link" data-a="open" data-v="' + c.id + '">' + esc(c.title) + '</button>' + (c.code ? '<br><small>โค้ด <b>' + esc(c.code) + '</b></small>' : '') + '</td>' +
+        '<td>' + esc(c.kind) + (c.sched ? '<br><small class="muted">' + esc(c.sched) + '</small>' : '') + '</td><td>' + esc(c.value) + '</td><td><small>' + esc(c.valid) + '</small></td>' +
+        '<td class="r num"><button class="link" data-a="open" data-v="' + c.id + '">' + fmt(c.issued) + '</button><br><small class="muted">ใช้แล้ว ' + fmt(c.used) + '</small></td>' +
+        '<td><span class="' + c.state[1] + '">' + c.state[0] + '</span></td>' +
+        '<td class="r" style="white-space:nowrap"><button class="btn sm" data-a="open" data-v="' + c.id + '">ผู้ได้รับ / ประวัติ</button> <button class="btn ghost sm">แก้ไข</button> <button class="btn ghost sm">' + (c.state[0] === 'ปิด' ? 'เปิด' : 'ปิด') + '</button> <button class="btn danger sm">ลบ</button></td></tr>').join('') +
+      '</tbody></table></div></div>';
+  }
+
+  // ---------- หน้ารายละเอียดคูปอง ----------
+  function detailView() {
+    const c = COUPONS.find((x) => x.id === S.id); const rows = c.rows;
+    const n = (s) => rows.filter((r) => r.status === s).length;
+    const used = rows.filter((r) => r.status === 'used');
+    const discSum = used.reduce((a, r) => a + r.disc, 0); const billSum = used.reduce((a, r) => a + r.total, 0);
+    const rate = rows.length ? Math.round(used.length / rows.length * 100) : 0;
+    const head = '<button class="back" data-a="list">← กลับไปรายการคูปอง</button>' +
+      '<div class="card"><div class="cd-head"><div class="cd-badge">' + esc(c.badge) + '</div>' +
+        '<div class="cd-meta"><h2>' + esc(c.title) + ' <span class="' + c.state[1] + '">' + c.state[0] + '</span></h2>' +
+          '<div class="facts"><span>ประเภท: <b>' + esc(c.kind) + '</b></span><span>ส่วนลด: <b>' + esc(c.value) + '</b></span><span>ใช้ได้: <b>' + esc(c.valid) + '</b></span>' + (c.code ? '<span>โค้ด: <b>' + esc(c.code) + '</b></span>' : '') + (c.sched ? '<span>' + esc(c.sched) + '</span>' : '') + '</div></div>' +
+        '<div class="cd-act"><button class="btn ghost sm">ส่งออก CSV</button><button class="btn ghost sm">แก้ไขคูปอง</button></div></div></div>' +
+      '<div class="kpis">' +
+        kpi('แจกไปแล้ว', fmt(rows.length) + ' <small>ใบ</small>', 'สมาชิก ' + fmt(new Set(rows.map((r) => r.mid)).size) + ' คน') +
+        kpi('ใช้แล้ว', fmt(used.length) + ' <small>ใบ</small>', 'อัตราการใช้ ' + rate + '%', rate) +
+        kpi('ยังไม่ใช้', fmt(n('ready')) + ' <small>ใบ</small>', 'จะหมดอายุใน 7 วัน ' + fmt(rows.filter((r) => r.status === 'ready' && r.exp - NOW < 7 * DAY).length) + ' ใบ') +
+        kpi('หมดอายุ / ยกเลิก', fmt(n('expired')) + ' / ' + fmt(n('void')), 'ไม่ได้ใช้') +
+        kpi('ส่วนลดที่ให้ไป', '฿' + fmt(discSum), 'เฉลี่ยใบละ ฿' + fmt(used.length ? Math.round(discSum / used.length) : 0)) +
+        kpi('ยอดบิลที่ใช้คูปองนี้', '฿' + fmt(billSum), 'เฉลี่ยบิลละ ฿' + fmt(used.length ? Math.round(billSum / used.length) : 0)) +
+      '</div>';
+    const tabs = '<div class="tabs" role="tablist"><button role="tab" data-a="tab" data-v="members" aria-selected="' + (S.tab === 'members') + '">สมาชิกที่ได้รับ (' + fmt(rows.length) + ')</button>' +
+      '<button role="tab" data-a="tab" data-v="usage" aria-selected="' + (S.tab === 'usage') + '">ประวัติการใช้ (' + fmt(used.length) + ')</button>' +
+      '<button role="tab" data-a="tab" data-v="log" aria-selected="' + (S.tab === 'log') + '">ความเคลื่อนไหวทั้งหมด</button></div>';
+    return head + '<div class="card">' + tabs + (S.tab === 'members' ? membersTab(c) : S.tab === 'usage' ? usageTab(c) : logTab(c)) + '</div>';
+  }
+  function kpi(label, big, sub, bar) {
+    return '<div class="kpi"><small>' + label + '</small><b class="num">' + big + '</b><small>' + sub + '</small>' + (bar != null ? '<div class="bar"><i style="width:' + bar + '%"></i></div>' : '') + '</div>';
+  }
+  function memberCell(r) {
+    return '<td class="mem"><a href="#" data-a="member" title="เปิดข้อมูลสมาชิก 360°"><b>' + esc(r.member) + '<span class="tier ' + r.tier + '">' + r.tier[0] + r.tier.slice(1).toLowerCase() + '</span></b><small>' + r.mid + ' · ' + r.phone + '</small></a></td>';
+  }
+  function filtered(c) {
+    const q = S.q.trim().toLowerCase();
+    return c.rows.filter((r) => (S.st === 'all' || r.status === S.st) && (!S.src || r.src === S.src) &&
+      (!q || [r.member, r.mid, r.phone, r.code, r.bill].some((x) => x && x.toLowerCase().includes(q))));
+  }
+  function pager(total) {
+    const per = 15; const pages = Math.max(1, Math.ceil(total / per)); if (S.page > pages) S.page = pages;
+    return { from: (S.page - 1) * per, to: Math.min(total, S.page * per), html: '<div class="pager"><span>แสดง ' + (total ? (S.page - 1) * per + 1 : 0) + '–' + Math.min(total, S.page * per) + ' จาก ' + fmt(total) + ' รายการ</span><div>' +
+      '<button class="btn ghost sm" data-a="pg" data-v="-1"' + (S.page <= 1 ? ' disabled' : '') + '>‹ ก่อนหน้า</button><button class="btn ghost sm" data-a="pg" data-v="1"' + (S.page >= pages ? ' disabled' : '') + '>ถัดไป ›</button></div></div>' };
+  }
+  function membersTab(c) {
+    const all = c.rows; const list = filtered(c);
+    const srcs = [...new Set(all.map((r) => r.src))];
+    const p = pager(list.length);
+    return '<div class="tbar"><input type="search" data-q placeholder="ค้นหาชื่อ เบอร์ เลขสมาชิก หรือรหัสคูปอง" value="' + esc(S.q) + '" aria-label="ค้นหา">' +
+        (srcs.length > 1 ? '<select data-src aria-label="ได้จาก"><option value="">ได้จาก: ทุกช่องทาง</option>' + srcs.map((s) => '<option value="' + s + '"' + (S.src === s ? ' selected' : '') + '>' + SRC[s] + '</option>').join('') + '</select>' : '') + '</div>' +
+      '<div class="chips" role="group" aria-label="กรองสถานะ">' + [['all', 'ทั้งหมด']].concat(Object.entries(ST).map(([k, v]) => [k, v[0]])).map((s) =>
+        '<button data-a="st" data-v="' + s[0] + '" aria-pressed="' + (S.st === s[0]) + '">' + s[1] + ' ' + fmt(all.filter((r) => s[0] === 'all' || r.status === s[0]).length) + '</button>').join('') + '</div>' +
+      (list.length ? '<div class="wrap"><table class="tbl"><thead><tr><th>สมาชิก</th><th>รหัสคูปอง</th><th>ได้จาก</th><th>ได้รับเมื่อ</th><th>หมดอายุ</th><th>สถานะ</th><th>ใช้เมื่อ / ที่</th></tr></thead><tbody>' +
+        list.slice(p.from, p.to).map((r) => '<tr>' + memberCell(r) + '<td class="code">' + r.code + '</td>' +
+          '<td>' + SRC[r.src] + (r.srcRef ? '<br><small class="muted">' + esc(r.srcRef) + '</small>' : '') + '</td>' +
+          '<td class="num"><small>' + dt(r.issuedAt) + '</small></td>' +
+          '<td class="num"><small>' + date(r.exp) + (r.status === 'ready' && r.exp - NOW < 7 * DAY ? '<br><span class="pill warn">อีก ' + Math.ceil((r.exp - NOW) / DAY) + ' วัน</span>' : '') + '</small></td>' +
+          '<td><span class="' + ST[r.status][1] + '">' + ST[r.status][0] + '</span></td>' +
+          '<td><small>' + (r.status === 'used' ? dt(r.usedAt) + '<br><span class="muted">' + esc(r.branch) + ' · บิล ' + r.bill + '</span>' : r.status === 'void' ? 'ยกเลิกโดย ' + r.voidBy + '<br><span class="muted">' + esc(r.voidWhy) + '</span>' : '<span class="muted">-</span>') + '</small></td></tr>').join('') +
+        '</tbody></table></div>' + p.html : '<p class="muted">ไม่พบรายการที่ตรงกับตัวกรอง</p>');
+  }
+  function usageTab(c) {
+    const used = c.rows.filter((r) => r.status === 'used').sort((a, b) => b.usedAt - a.usedAt);
+    const q = S.q.trim().toLowerCase();
+    const list = used.filter((r) => !q || [r.member, r.mid, r.phone, r.code, r.bill].some((x) => x && x.toLowerCase().includes(q)));
+    const byBranch = BRANCHES.map((b) => { const x = used.filter((r) => r.branch === b); return [b, x.length, x.reduce((a, r) => a + r.disc, 0)]; });
+    const p = pager(list.length);
+    return '<div class="split">' + byBranch.map((b) => '<div class="s"><span class="muted">' + esc(b[0]) + '</span><b class="num">' + fmt(b[1]) + ' ครั้ง</b><span class="muted">ส่วนลดรวม ฿' + fmt(b[2]) + '</span></div>').join('') + '</div>' +
+      '<div class="tbar"><input type="search" data-q placeholder="ค้นหาชื่อ เบอร์ เลขสมาชิก รหัสคูปอง หรือเลขบิล" value="' + esc(S.q) + '" aria-label="ค้นหา">' +
+        '<select aria-label="สาขา"><option>ทุกสาขา</option>' + BRANCHES.map((b) => '<option>' + esc(b) + '</option>').join('') + '</select>' +
+        '<select aria-label="ช่วงเวลา"><option>ทั้งหมด</option><option>วันนี้</option><option>สัปดาห์นี้</option><option>เดือนนี้</option><option>เดือนที่แล้ว</option></select></div>' +
+      (list.length ? '<div class="wrap"><table class="tbl"><thead><tr><th>ใช้เมื่อ</th><th>สมาชิก</th><th>รหัสคูปอง</th><th>สาขา</th><th>บิล</th><th class="r">ยอดบิล</th><th class="r">ส่วนลด</th><th>ทำรายการโดย</th></tr></thead><tbody>' +
+        list.slice(p.from, p.to).map((r) => '<tr><td class="num"><small>' + dt(r.usedAt) + '</small></td>' + memberCell(r) + '<td class="code">' + r.code + '</td><td><small>' + esc(r.branch) + '</small></td>' +
+          '<td class="code"><button class="link" title="เปิดรายละเอียดบิล">' + r.bill + '</button></td><td class="r num">฿' + fmt(r.total) + '</td><td class="r num"><b>-฿' + fmt(r.disc) + '</b></td><td><small class="muted">' + esc(r.staff) + '</small></td></tr>').join('') +
+        '</tbody></table></div>' + p.html : '<p class="muted">ยังไม่มีการใช้คูปองนี้</p>');
+  }
+  // ความเคลื่อนไหว: ได้รับ / ใช้ / หมดอายุ / ยกเลิก เรียงเวลาล่าสุดก่อน
+  function logTab(c) {
+    const ev = [];
+    c.rows.forEach((r) => {
+      ev.push({ t: r.issuedAt, k: ['แจก', 'pill'], r, d: SRC[r.src] + (r.srcRef ? ' · ' + r.srcRef : '') });
+      if (r.status === 'used') ev.push({ t: r.usedAt, k: ['ใช้', 'pill used'], r, d: r.branch + ' · บิล ' + r.bill + ' · ลด ฿' + fmt(r.disc) });
+      if (r.status === 'expired') ev.push({ t: r.exp, k: ['หมดอายุ', 'pill off'], r, d: 'ไม่ได้ใช้ภายในกำหนด' });
+      if (r.status === 'void') ev.push({ t: r.voidAt, k: ['ยกเลิก', 'pill bad'], r, d: 'โดย ' + r.voidBy + ' · ' + r.voidWhy });
+    });
+    ev.sort((a, b) => b.t - a.t);
+    const p = pager(ev.length);
+    return '<p class="r-note">ทุกเหตุการณ์ของคูปองนี้ เรียงจากล่าสุด · ใช้ตรวจย้อนหลังว่าใครได้ ใช้ที่ไหน หรือถูกยกเลิกเพราะอะไร</p>' +
+      '<div class="wrap"><table class="tbl"><thead><tr><th>เวลา</th><th>เหตุการณ์</th><th>สมาชิก</th><th>รหัสคูปอง</th><th>รายละเอียด</th></tr></thead><tbody>' +
+      ev.slice(p.from, p.to).map((e) => '<tr><td class="num"><small>' + dt(e.t) + '</small></td><td><span class="' + e.k[1] + '">' + e.k[0] + '</span></td>' + memberCell(e.r) + '<td class="code">' + e.r.code + '</td><td><small>' + esc(e.d) + '</small></td></tr>').join('') +
+      '</tbody></table></div>' + p.html;
+  }
+
+  function render() {
+    const y = window.scrollY;
+    $app.innerHTML = shell(S.view === 'list' ? listView() : detailView());
+    if (S.focusQ) { const i = document.querySelector('[data-q]'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } S.focusQ = false; }
+    window.scrollTo(0, y);
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-a]'); if (!b) return; e.preventDefault();
+    const a = b.dataset.a; const v = b.dataset.v;
+    if (a === 'open') Object.assign(S, { view: 'detail', id: Number(v), tab: 'members', st: 'all', src: '', q: '', page: 1 });
+    if (a === 'list') S.view = 'list';
+    if (a === 'tab') Object.assign(S, { tab: v, page: 1, q: '' });
+    if (a === 'st') Object.assign(S, { st: v, page: 1 });
+    if (a === 'pg') S.page += Number(v);
+    if (a === 'member') return alert('ในระบบจริง: เปิดหน้าสมาชิก 360° ของคนนี้');
+    render(); if (a === 'open' || a === 'list') window.scrollTo(0, 0);
+  });
+  document.addEventListener('input', (e) => { if (e.target.matches('[data-q]')) { S.q = e.target.value; S.page = 1; S.focusQ = true; render(); } });
+  document.addEventListener('change', (e) => { if (e.target.matches('[data-src]')) { S.src = e.target.value; S.page = 1; render(); } });
+  const start = new URLSearchParams(location.search);
+  if (start.get('c')) Object.assign(S, { view: 'detail', id: Number(start.get('c')), tab: start.get('tab') || 'members' });
+  render();
+})();
+</script>
+</body>
+</html>
