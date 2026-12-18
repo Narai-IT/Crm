@@ -114,6 +114,41 @@ t('ใช้คูปองต้อนรับ 10% แล้วคืนเง
   assert.equal((await call('POST', '/api/pos/refunds', { posBillId: 'T-EDIT', posRefundId: 'EDIT-T-EDIT-2', amount: 10 }, posHL01)).data.error, 'already_refunded');
 });
 
+t('หน้ารายละเอียดคูปอง: แจกให้ใคร · ประวัติการใช้ (ส่วนลดที่ให้ไป สาขา บิล) · ความเคลื่อนไหว · ค้นหา/กรอง · สิทธิ์', async () => {
+  const me = (await call('GET', '/api/liff/me', undefined, asUser)).data.member;
+  const welcome = (await call('GET', '/api/liff/coupons?brand=humlai', undefined, asUser)).data.find((c) => c.title.includes('10%'));
+  const sale = await call('POST', '/api/pos/transactions', { posBillId: 'T-CD1', memberId: me.id, items: [{ id: 'h1', name: 'x', price: 100, qty: 2 }], couponIds: [welcome.id], staffId: 'C01' }, posHL01);
+  assert.equal(sale.data.discount, 20);
+  const tplId = (await mods.db.one("SELECT welcome_template_id AS id FROM brands WHERE id = 'humlai'")).id;
+  const mgr = { 'x-dev-staff': 'S003' };
+  const sum = (await call('GET', '/api/admin/coupon-templates/' + tplId + '/summary', undefined, mgr)).data;
+  assert.equal(sum.template.id, tplId);
+  assert.ok(sum.kpi.issued >= 1);
+  assert.equal(sum.kpi.used, 1);
+  assert.equal(sum.kpi.discount, 20);                     // จดส่วนลดของคูปองใบนี้ไว้ตอนใช้
+  assert.equal(sum.kpi.bill_total, 180);
+  assert.deepEqual(sum.branches.map((b) => [b.id, b.used, b.discount]), [['HL01', 1, 20]]);
+  assert.ok(sum.sources.some((x) => x.source === 'welcome'));
+  // สมาชิกที่ได้รับ: กรองสถานะ + ค้นหาด้วยเลขสมาชิก
+  const holders = (await call('GET', '/api/admin/coupon-templates/' + tplId + '/coupons?tab=members&status=used&q=' + me.id, undefined, mgr)).data;
+  assert.equal(holders.total, 1);
+  assert.equal(holders.rows[0].member_id, me.id);
+  assert.match(holders.rows[0].phone, /\*/);               // ไม่ใช่ผู้ดูแลระบบ เห็นเบอร์แบบซ่อน
+  // ประวัติการใช้: บิล สาขา ยอดบิล ส่วนลด ใครทำรายการ · กรองสาขา/ช่วงเวลา
+  const use = (await call('GET', '/api/admin/coupon-templates/' + tplId + '/coupons?tab=usage&period=today', undefined, mgr)).data;
+  assert.equal(use.total, 1);
+  assert.deepEqual([use.rows[0].bill, use.rows[0].branch_name, use.rows[0].bill_total, use.rows[0].amount, use.rows[0].used_by], ['T-CD1', 'หำไหล สาขา 1', 180, 20, 'C01']);
+  assert.equal((await call('GET', '/api/admin/coupon-templates/' + tplId + '/coupons?tab=usage&branch=HL02', undefined, mgr)).data.total, 0);
+  assert.equal((await call('GET', '/api/admin/coupon-templates/' + tplId + '/coupons?tab=usage&q=T-CD1', undefined, mgr)).data.total, 1);
+  // ความเคลื่อนไหว: ใบเดียวมีทั้ง "แจก" และ "ใช้" เรียงล่าสุดก่อน
+  const log = (await call('GET', '/api/admin/coupon-templates/' + tplId + '/coupons?tab=log&q=' + welcome.code, undefined, mgr)).data;
+  assert.deepEqual(log.rows.map((r) => r.ev), ['use', 'issue']);
+  // แคชเชียร์ไม่มีสิทธิ์ · คูปองไม่มีจริง
+  assert.equal((await call('GET', '/api/admin/coupon-templates/' + tplId + '/summary', undefined, { 'x-dev-staff': 'S005' })).status, 403);
+  assert.equal((await call('GET', '/api/admin/coupon-templates/999999/coupons', undefined, mgr)).status, 404);
+  await call('POST', '/api/pos/refunds', { posBillId: 'T-CD1', reason: 'ทดสอบ' }, posHL01);   // คืนคูปองให้การทดสอบถัดไป
+});
+
 t('แลกแต้มพร้อมกันหลายคำขอ แต้มไม่ติดลบ', async () => {
   const rewards = (await call('GET', '/api/liff/rewards?brand=humlai', undefined, asUser)).data;
   const r50 = rewards.find((r) => r.points_cost === 50);

@@ -329,6 +329,36 @@ details.adv[open] > *:not(summary) { margin-bottom: 12px; }
 .rdm { display: flex; flex-direction: column; gap: 6px; }
 .rdm-r { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 
+/* รายละเอียดคูปอง: แจกให้ใคร + ประวัติการใช้ */
+.back { all: unset; cursor: pointer; color: var(--ai); font-weight: 600; font-size: 14px; align-self: flex-start; }
+.back:hover { text-decoration: underline; }
+.back:focus-visible { outline: 2px solid var(--a); }
+.cd-head { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto; gap: 16px; align-items: center; }
+.cd-badge { width: 120px; height: 72px; border-radius: 10px; background: var(--as); color: var(--ai); display: grid; place-items: center; font-family: var(--f-display); font-size: 22px; font-weight: 600; object-fit: cover; }
+.cd-meta { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cd-meta h2 { font-size: 19px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.cd-meta .facts { display: flex; gap: 4px 14px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.cd-meta .facts b { color: var(--ink); font-weight: 600; }
+.cd-act { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.kpi > small { display: block; }
+.kpi .kbar { height: 6px; border-radius: 999px; background: #EEE9E5; margin-top: 8px; overflow: hidden; }
+.kpi .kbar i { display: block; height: 100%; background: var(--good); border-radius: 999px; }
+.cd-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.cd-tabs button { border: 0; background: none; padding: 10px 14px; font-weight: 600; color: var(--muted); border-bottom: 3px solid transparent; margin-bottom: -1px; }
+.cd-tabs button[aria-selected="true"] { color: var(--ai); border-bottom-color: var(--a); }
+.card .mtop { margin-bottom: 0; }
+.card .mtop .srch { max-width: 460px; }
+.tbl td.mem .link { display: block; }
+.tbl td.mem small { color: var(--muted); }
+.tbl td.code { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 600; font-size: 13px; white-space: nowrap; }
+.pill.used { background: #E6EEF8; color: #1F4E85; }
+.pill.bad { background: var(--bad-s); color: var(--bad); }
+.cd-split { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.cd-split > div { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font-size: 13px; display: flex; flex-direction: column; }
+.cd-split b { font-family: var(--f-display); font-size: 18px; }
+.cd-note { font-size: 13px; margin: 0; }
+@media (max-width: 760px) { .cd-head { grid-template-columns: 1fr; } .cd-act { justify-content: flex-start; } }
+
 /* เลือกราคาที่ใช้ได้ของเมนู (เมนูที่มีหลายราคาใน POS) */
 .mpick .chip.multi { border-radius: 12px; flex-wrap: wrap; padding: 4px 4px 4px 10px; }
 .mpick .chip .pz { display: inline-flex; flex-wrap: wrap; gap: 2px 8px; margin-left: 4px; }

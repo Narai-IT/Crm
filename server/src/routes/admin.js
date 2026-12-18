@@ -716,6 +716,65 @@ export default function (r) {
           AND c.source_ref LIKE 'round:' || r.template_id || ':' || r.round_key || ':%')::int AS used
       FROM coupon_rounds r WHERE r.template_id = $1 ORDER BY r.run_at DESC LIMIT 24`, [parseInt(p.id, 10)]);
   });
+  // หน้ารายละเอียดคูปอง: แจกให้ใครไปบ้าง + ประวัติการใช้ (ดูได้ทุกประเภท ยกเว้นแม่แบบภายใน)
+  const viewTpl = async (s, id) => {
+    const t = await one(TPL_SQL + " WHERE t.id = $1 AND t.kind <> 'internal'", [parseInt(id, 10)]);
+    if (!t) throw notFound('ไม่พบคูปอง');
+    if (t.brand_id) requireBrand(s, t.brand_id); else if (s.role !== 'super') throw new HttpError(403, 'forbidden', 'คูปองนี้ใช้ได้ทุกแบรนด์ ดูได้เฉพาะผู้ดูแลระบบ');
+    return t;
+  };
+  const MC_ST = "CASE WHEN c.status = 'ready' AND c.expires_at < now() THEN 'expired' ELSE c.status END";
+  r.get('/api/admin/coupon-templates/:id/summary', async (req, _b, _u, p) => {
+    const s = await staffUser(req); requirePage(s, 'rewards');
+    const t = await viewTpl(s, p.id);
+    const k = await one(`SELECT count(*)::int AS issued, count(DISTINCT c.member_id)::int AS members,
+        count(*) FILTER (WHERE c.st = 'ready')::int AS ready, count(*) FILTER (WHERE c.st = 'used')::int AS used,
+        count(*) FILTER (WHERE c.st = 'expired')::int AS expired, count(*) FILTER (WHERE c.st = 'void')::int AS void,
+        count(*) FILTER (WHERE c.st = 'ready' AND c.expires_at < now() + interval '7 days')::int AS soon,
+        COALESCE(sum(c.used_amount) FILTER (WHERE c.st = 'used'), 0)::float AS discount,
+        count(*) FILTER (WHERE c.st = 'used' AND c.used_amount IS NOT NULL)::int AS priced,
+        (SELECT COALESCE(sum(x.total), 0) FROM sales_transactions x WHERE x.id IN (SELECT used_txn_id FROM member_coupons WHERE template_id = $1 AND status = 'used'))::float AS bill_total,
+        (SELECT count(*) FROM sales_transactions x WHERE x.id IN (SELECT used_txn_id FROM member_coupons WHERE template_id = $1 AND status = 'used'))::int AS bills
+      FROM (SELECT c.*, ${MC_ST} AS st FROM member_coupons c WHERE c.template_id = $1) c`, [t.id]);
+    const branches = await q(`SELECT c.used_branch_id AS id, b.name, count(*)::int AS used, COALESCE(sum(c.used_amount), 0)::float AS discount
+      FROM member_coupons c LEFT JOIN branches b ON b.id = c.used_branch_id WHERE c.template_id = $1 AND c.status = 'used' GROUP BY 1, 2 ORDER BY 3 DESC`, [t.id]);
+    const sources = await q('SELECT source, count(*)::int AS n FROM member_coupons WHERE template_id = $1 GROUP BY 1 ORDER BY 2 DESC', [t.id]);
+    return { template: { ...t, next_round: t.auto_send ? (nextRound(t) || {}).at || null : null }, kpi: k, branches, sources };
+  });
+  // รายการ: tab=members (ทุกใบที่แจก) · usage (ใบที่ใช้แล้ว) · log (ทุกเหตุการณ์ แจก/ใช้/หมดอายุ/ยกเลิก) · all=1 = ทั้งหมดสำหรับส่งออก
+  r.get('/api/admin/coupon-templates/:id/coupons', async (req, _b, url, p) => {
+    const s = await staffUser(req); requirePage(s, 'rewards');
+    const t = await viewTpl(s, p.id);
+    const sp = url.searchParams; const tab = ['usage', 'log'].includes(sp.get('tab')) ? sp.get('tab') : 'members';
+    const all = sp.get('all') === '1'; const size = all ? 20000 : 50; const page = Math.max(1, parseInt(sp.get('page'), 10) || 1);
+    const args = [t.id]; const where = ['c.template_id = $1'];
+    const add = (sql, v) => { args.push(v); where.push(sql.replace(/\?/g, '$' + args.length)); };
+    const term = String(sp.get('q') || '').trim().slice(0, 60);
+    if (term) add("(c.code ILIKE '%' || ? || '%' OR m.id ILIKE '%' || ? || '%' OR m.full_name ILIKE '%' || ? || '%' OR m.phone LIKE '%' || ? || '%' OR x.pos_bill_id ILIKE '%' || ? || '%')", term);
+    const st = sp.get('status');
+    if (tab === 'usage') where.push("c.status = 'used'");
+    else if (tab === 'members' && ['ready', 'used', 'expired', 'void'].includes(st)) add(MC_ST + ' = ?', st);
+    if (sp.get('source')) add('c.source = ?', sp.get('source'));
+    if (tab === 'usage' && sp.get('branch')) add('c.used_branch_id = ?', sp.get('branch'));
+    if (tab === 'usage' && sp.get('period') && sp.get('period') !== 'all') {
+      const per = dashPeriod(sp.get('period')); add('c.used_at >= ?::timestamptz', per.from); add('c.used_at < ?::timestamptz', per.to);
+    }
+    const base = `SELECT c.id::text, c.code, c.member_id, m.full_name AS member_name, m.phone, c.source, c.source_ref, c.issued_at, c.expires_at, ${MC_ST} AS status,
+        c.used_at, c.used_branch_id, b.name AS branch_name, x.pos_bill_id AS bill, x.total::float AS bill_total, c.used_amount::float AS amount, c.used_by, c.voided_at
+      FROM member_coupons c LEFT JOIN members m ON m.id = c.member_id LEFT JOIN sales_transactions x ON x.id = c.used_txn_id LEFT JOIN branches b ON b.id = c.used_branch_id
+      WHERE ${where.join(' AND ')}`;
+    let sql;
+    if (tab === 'log') {
+      sql = `WITH c AS (${base}) SELECT * FROM (
+          SELECT 'issue' AS ev, issued_at AS at, c.* FROM c
+          UNION ALL SELECT 'use', used_at, c.* FROM c WHERE status = 'used' AND used_at IS NOT NULL
+          UNION ALL SELECT 'expire', expires_at, c.* FROM c WHERE status = 'expired'
+          UNION ALL SELECT 'void', voided_at, c.* FROM c WHERE status = 'void' AND voided_at IS NOT NULL) e`;
+    } else sql = `SELECT ${tab === 'usage' ? 'used_at' : 'issued_at'} AS at, c.* FROM (${base}) c`;
+    const rows = await q(`SELECT count(*) OVER ()::int AS total, z.* FROM (${sql}) z ORDER BY at DESC, id DESC LIMIT ${size} OFFSET ${(page - 1) * size}`, args);
+    return { total: rows[0] ? rows[0].total : 0, page, size,
+      rows: rows.map((r) => ({ ...r, total: undefined, phone: r.phone ? (s.fullPii ? r.phone : maskPhone(r.phone)) : null })) };
+  });
   r.post('/api/admin/coupon-templates', async (req, b) => {
     const s = await staffUser(req); requirePage(s, 'rewards'); requireBrand(s, b.brand);
     const f = templateFields(b);
