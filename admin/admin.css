@@ -364,3 +364,11 @@ details.adv[open] > *:not(summary) { margin-bottom: 12px; }
 .mpick .chip .pz { display: inline-flex; flex-wrap: wrap; gap: 2px 8px; margin-left: 4px; }
 .mpick .chip .pz label { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; color: var(--muted); cursor: pointer; }
 .mpick .chip .pz input { margin: 0; accent-color: var(--a); }
+
+/* QR บัตรสมาชิก */
+.mqr { text-align: center; }
+.mqr-code { width: min(280px, 70vw); margin: 4px auto 10px; background: #fff; border-radius: 12px; padding: 6px; }
+.mqr-code svg { display: block; width: 100%; height: auto; }
+.mqr-id { font-family: monospace; font-size: 18px; font-weight: 700; letter-spacing: 1px; }
+.mqr-nm { color: var(--muted); }
+.mqr-t { margin-top: 6px; font-size: 13px; color: var(--muted); }

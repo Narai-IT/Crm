@@ -864,7 +864,8 @@
       body = '<div class="chips" role="group" aria-label="กรองกิจกรรม">' + [['all', 'ทั้งหมด'], ['bills', 'บิล'], ['points', 'แต้ม'], ['coupons', 'คูปอง']].map((f) => '<button type="button" data-a="actf" data-v="' + f[0] + '" aria-pressed="' + (S.actf === f[0]) + '">' + f[1] + '</button>').join('') + '</div>' +
         (list.length ? '<div class="act">' + list.map((it) => '<div class="r"><span>' + esc(it.title) + '<small>' + when(it.t) + ' · ' + esc(it.sub) + '</small></span>' + it.v + '</div>').join('') + '</div>' : '<p class="muted">ยังไม่มีกิจกรรม</p>');
     }
-    return '<div class="mhd">' + avatar(x.picture, m.full_name, true) + '<div style="flex:1;min-width:0"><div class="nm">' + esc(m.full_name) + '</div><div class="sub">' + esc(m.id) + ' · ' + esc(m.phone) + '</div></div>' + tierPill(t.name || 'SILVER') + '</div>' +
+    return '<div class="mhd">' + avatar(x.picture, m.full_name, true) + '<div style="flex:1;min-width:0"><div class="nm">' + esc(m.full_name) + '</div><div class="sub">' + esc(m.id) + ' · ' + esc(m.phone) + '</div></div>' + tierPill(t.name || 'SILVER') +
+      '<button type="button" class="btn ghost sm" data-a="memberQr" data-v="' + esc(m.id) + '" title="เปิด QR บัตรสมาชิกให้ POS สแกน">▦ QR บัตร</button></div>' +
       '<div class="mtagrow">' + (x.tags || []).map((tg) => tagChip(tg, true)).join('') +
         (S.tagPick ? '<form class="tagpick" data-f="mtag"><label class="sr" for="tp-sel">เลือกแท็ก</label><select id="tp-sel" name="tagId"><option value="">' + (manualTags.length ? 'เลือกแท็ก…' : 'ยังไม่มีแท็กให้เลือก') + '</option>' + manualTags.map((tg) => '<option value="' + tg.id + '">' + esc(tg.name) + '</option>').join('') + '</select>' +
           '<input name="newName" maxlength="40" placeholder="หรือพิมพ์แท็กใหม่" aria-label="ชื่อแท็กใหม่"><button class="btn sm">ติดแท็ก</button><button type="button" class="btn ghost sm" data-a="tagPick">ยกเลิก</button></form>'
@@ -1099,6 +1100,29 @@
     w.document.close();
   }
 
+  // QR บัตรสมาชิก (เหมือนในบัตร LINE) · เปลี่ยนทุก 60 วิ · ปิดหน้าต่างแล้วหยุดดึงใหม่
+  function memberQrPanel(e) {
+    let svg = '<p class="muted">กำลังสร้าง QR…</p>';
+    if (window.qrcode && e.token) { const qq = window.qrcode(0, 'M'); qq.addData(e.token); qq.make(); svg = qq.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); }
+    return '<div class="mqr"><div class="mqr-code">' + svg + '</div>' +
+      '<div class="mqr-id">' + esc(e.id) + '</div><div class="mqr-nm">' + esc(e.name) + '</div>' +
+      '<div class="mqr-t" id="mqr-t">' + mqrLeft(e) + '</div>' +
+      '<p class="muted" style="margin:10px 0 0;font-size:13px">ให้ POS สแกนจากหน้าจอนี้ได้เลย · QR เปลี่ยนเองทุก 60 วินาที ภาพที่ถ่ายเก็บไว้ใช้ไม่ได้</p></div>' +
+      errHtml() + '<div class="actions"><button type="button" class="btn ghost" data-a="close">ปิด</button></div>';
+  }
+  const mqrLeft = (e) => (e.exp ? 'เปลี่ยนใหม่ใน ' + Math.max(0, Math.ceil((e.exp - Date.now()) / 1000)) + ' วินาที' : '');
+  async function loadMemberQr(id, open) {
+    const r = await api('GET', '/api/admin/members/' + encodeURIComponent(id) + '/qr' + (open ? '?open=1' : ''));
+    const e = S.edit; if (!e || e.kind !== 'mqr' || e.id !== id) return;
+    e.token = r.token; e.exp = Date.now() + r.expiresIn * 1000; render();
+  }
+  function mqrTick() {
+    const e = S.edit;
+    if (!e || e.kind !== 'mqr') { clearInterval(S.mqrTimer); S.mqrTimer = null; return; }
+    if (e.exp && Date.now() >= e.exp && !e.busy) { e.busy = true; loadMemberQr(e.id).catch((er) => { S.err = er.message; render(); }).finally(() => { e.busy = false; }); return; }
+    const el = document.getElementById('mqr-t'); if (el) el.textContent = mqrLeft(e);
+  }
+
   function dialog() {
     const e = S.edit; let title = ''; let body = '';
     if (e.kind === 'reward') { const r = e.id === 'new' ? null : S.data.rewards.find((x) => String(x.id) === String(e.id)); title = r ? 'แก้ไขของรางวัล' : 'เพิ่มของรางวัล · ' + brand().name; body = rewardForm(r); }
@@ -1111,6 +1135,7 @@
     if (e.kind === 'newMember') { title = 'เพิ่มสมาชิก · ' + brand().name; body = addMemberForm(); }
     if (e.kind === 'tags') { title = 'จัดการแท็กสมาชิก · ' + brand().name; body = tagManager(); }
     if (e.kind === 'vouchers') { title = 'Voucher กระดาษ · ' + e.data.template.title; body = voucherPanel(e); }
+    if (e.kind === 'mqr') { title = 'QR บัตรสมาชิก'; body = memberQrPanel(e); }
     return '<div class="scrim" data-a="close"></div><div class="dialog' + (e.kind === 'coupon' || e.kind === 'reward' || e.kind === 'tags' || e.kind === 'vouchers' || e.kind === 'poskeys' || e.kind === 'loga' ? ' wide' : '') + '" role="dialog" aria-modal="true" aria-label="' + esc(title) + '"><h2>' + esc(title) + '</h2>' + body + '</div>';
   }
 
@@ -1160,6 +1185,12 @@
       S.dp = v; store.set('crm-admin-dash', v); await load();
     },
     close: () => { S.edit = null; S.err = ''; render(); },
+    memberQr: async (v) => {
+      const m = S.member && S.member.member;
+      S.edit = { kind: 'mqr', id: v, name: m && m.id === v ? m.full_name : '', token: '', exp: 0 }; S.err = ''; render();
+      await loadMemberQr(v, true);
+      if (!S.mqrTimer) S.mqrTimer = setInterval(mqrTick, 1000);
+    },
     editReward: async (v) => {
       const r = v === 'new' ? null : S.data.rewards.find((x) => String(x.id) === String(v));
       const menu = await api('GET', '/api/admin/pos-menu?brand=' + S.brand);

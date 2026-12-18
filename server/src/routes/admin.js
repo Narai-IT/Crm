@@ -3,7 +3,7 @@ import { q, one, tx } from '../db.js';
 import { bad, notFound, conflict, HttpError } from '../http.js';
 import { staffUser, loadStaff, requirePage, requireBrand, scopeBrands, ROLE_PAGES, ROLE_NAMES, ROLE_SCOPE, ensureDefaultAdmin } from '../auth.js';
 import crypto from 'node:crypto';
-import { checkPassword, hashPassword, signToken, maskPhone, sha256 } from '../util.js';
+import { checkPassword, hashPassword, signToken, maskPhone, sha256, qrToken } from '../util.js';
 import * as core from '../services/core.js';
 import { queueMessage } from '../services/line.js';
 import * as rm from '../services/richmenu.js';
@@ -533,6 +533,17 @@ export default function (r) {
       bills: await q('SELECT pos_bill_id, branch_id, brand_id, total, discount, points_earned, status, paid_at FROM sales_transactions WHERE member_id = $1 AND brand_id = ANY($2) ORDER BY paid_at DESC LIMIT 50', [m.id, s.brands]),
       ...(brand ? await memberExtra(m.id, brand) : {})
     };
+  });
+
+  // QR บัตรสมาชิกแบบเดียวกับใน LINE (เปลี่ยนทุก 60 วิ) ให้พนักงานเปิดให้ POS สแกน · บันทึกประวัติตอนเปิด (open=1) ไม่บันทึกทุกครั้งที่ QR เปลี่ยน
+  r.get('/api/admin/members/:id/qr', async (req, _b, url, p) => {
+    const s = await staffUser(req); requirePage(s, 'members');
+    const m = await one("SELECT id, full_name, phone, status FROM members WHERE id = $1", [p.id]);
+    if (!m) throw notFound('ไม่พบสมาชิก');
+    if (!(await one('SELECT 1 FROM point_ledger WHERE member_id = $1 AND brand_id = ANY($2) LIMIT 1', [m.id, s.brands]))) throw new HttpError(403, 'forbidden', 'สมาชิกนี้ไม่อยู่ในแบรนด์ที่คุณดูแล');
+    if (m.status !== 'active') throw bad('member_inactive', 'สมาชิกนี้ถูกปิดใช้งาน');
+    if (url.searchParams.get('open') === '1') await core.audit({ q }, actor(s), 'view_member_qr', { type: 'member', id: m.id }, m.full_name);
+    return { memberId: m.id, ...qrToken(m.id) };
   });
 
   r.get('/api/admin/point-adjustments', async (req) => {
