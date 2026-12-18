@@ -962,7 +962,15 @@ export default function (r) {
   });
   // บัญชีเข้าสู่ระบบแบบ LOGA (main/login) ของสาขา: สร้าง (รหัสผ่านแสดงครั้งเดียว) / ตั้งรหัสใหม่ / ลบ
   const LOGA_COLS = 'id, name, position, branch_id, is_active, created_at, created_by, last_login_at';
-  const logaPass = () => crypto.randomBytes(9).toString('base64url');
+  // รหัสผ่าน: ตั้งเองได้ (8-64 ตัว) หรือเว้นว่าง = สุ่ม · ห้ามเป็น hex 32 ตัว เพราะ main/login จะถือว่าเป็น MD5 อยู่แล้ว
+  const logaPass = (b, user) => {
+    const pw = typeof b.password === 'string' ? b.password : '';
+    if (!pw) return crypto.randomBytes(9).toString('base64url');
+    if (pw.length < 8 || pw.length > 64 || /\s/.test(pw)) throw bad('password_invalid', 'รหัสผ่าน 8-64 ตัว ห้ามมีช่องว่าง');
+    if (/^[a-f0-9]{32}$/i.test(pw)) throw bad('password_invalid', 'รหัสผ่านห้ามเป็นตัวเลขฐาน 16 ยาว 32 ตัว (ซ้ำกับรูปแบบ MD5)');
+    if (pw.toLowerCase() === user) throw bad('password_invalid', 'รหัสผ่านห้ามเหมือนชื่อผู้ใช้');
+    return pw;
+  };
   r.get('/api/admin/branches/:id/loga-accounts', async (req, _b, _u, p) => {
     await posKeyBranch(req, p.id);
     return q('SELECT ' + LOGA_COLS + ' FROM loga_accounts WHERE branch_id = $1 ORDER BY created_at DESC', [p.id]);
@@ -972,7 +980,7 @@ export default function (r) {
     const user = String(b.user || '').trim().toLowerCase();
     if (!/^[a-z0-9._@+-]{3,80}$/.test(user)) throw bad('user_invalid', 'ชื่อผู้ใช้ 3-80 ตัว ใช้ a-z 0-9 . _ - @ + (เป็นอีเมลได้ เช่น shop@gmail.com)');
     const position = b.position === 'manager' ? 'manager' : 'cashier';
-    const password = logaPass();
+    const password = logaPass(b, user);
     return tx(async (db) => {
       const a = await db.one(`INSERT INTO loga_accounts (id, name, position, branch_id, pass_hash, created_by) VALUES ($1,$2,$3,$4,$5,$6)
         ON CONFLICT (id) DO NOTHING RETURNING ${LOGA_COLS}`, [user, String(b.name || '').trim().slice(0, 100) || user, position, br.id, logaPassHash(password), s.id]);
@@ -981,9 +989,9 @@ export default function (r) {
       return { account: a, password, passwordMd5: crypto.createHash('md5').update(password).digest('hex') };
     });
   });
-  r.post('/api/admin/branches/:id/loga-accounts/:uid/password', async (req, _b, _u, p) => {
+  r.post('/api/admin/branches/:id/loga-accounts/:uid/password', async (req, b, _u, p) => {
     const { s, br } = await posKeyBranch(req, p.id);
-    const password = logaPass();
+    const password = logaPass(b || {}, String(p.uid).toLowerCase());
     return tx(async (db) => {
       const a = await db.one('UPDATE loga_accounts SET pass_hash = $3, is_active = true WHERE id = $1 AND branch_id = $2 RETURNING ' + LOGA_COLS, [p.uid, br.id, logaPassHash(password)]);
       if (!a) throw notFound();

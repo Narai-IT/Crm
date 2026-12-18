@@ -1244,6 +1244,18 @@ t('LOGA: สร้างบัญชีจากหลังบ้าน → mai
   const ml = await form('main/login', { user: 'Shop.CRM+pos@Gmail.com', pass: md5(mail.data.password), uuid: 'm-1' });
   assert.equal(ml.code, 200, JSON.stringify(ml)); assert.equal(ml.position, 'S');
   assert.equal((await call('POST', '/api/admin/branches/HL01/loga-accounts', { user: 'bad user!' }, adm)).status, 400);
+  // ตั้งรหัสผ่านเองได้ (ตอนสร้างและตอนตั้งรหัสใหม่) · สั้นเกิน / เหมือน MD5 / เหมือนชื่อผู้ใช้ ไม่ได้
+  const own = await call('POST', '/api/admin/branches/HL01/loga-accounts', { user: 'own-pass', password: 'MyShop2026!' }, adm);
+  assert.equal(own.status, 200, JSON.stringify(own.data)); assert.equal(own.data.password, 'MyShop2026!');
+  assert.equal((await form('main/login', { user: 'own-pass', pass: md5('MyShop2026!'), uuid: 'o-1' })).code, 200);
+  for (const pw of ['short1', md5('x'), 'own-pass1'.slice(0, 8), 'has space1']) {
+    assert.equal((await call('POST', '/api/admin/branches/HL01/loga-accounts/own-pass/password', { password: pw }, adm)).status, 400, pw);
+  }
+  const rs = await call('POST', '/api/admin/branches/HL01/loga-accounts/own-pass/password', { password: 'NewPass-99' }, adm);
+  assert.equal(rs.status, 200); assert.equal(rs.data.password, 'NewPass-99');
+  assert.equal((await form('main/login', { user: 'own-pass', pass: 'MyShop2026!', uuid: 'o-1' })).code, 401);
+  assert.equal((await form('main/login', { user: 'own-pass', pass: 'NewPass-99', uuid: 'o-1' })).code, 200);
+  assert.equal((await call('POST', '/api/admin/branches/HL01/loga-accounts/own-pass/password', {}, adm)).data.password.length, 12);
   const fail = await form('main/login', { user: 'pos1', pass: md5('wrong'), uuid: 'dev-1' });
   assert.equal(fail.code, 401);
   const ok = await form('main/login', { user: 'pos1', pass: md5(made.data.password), uuid: 'dev-1' });
