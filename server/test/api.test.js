@@ -1250,6 +1250,8 @@ t('LOGA: สร้างบัญชีจากหลังบ้าน → mai
   assert.equal(ok.code, 200, JSON.stringify(ok));
   assert.equal(ok.mid, 'humlai'); assert.equal(ok.store_id, 'HL01'); assert.equal(ok.position, 'M'); assert.equal(ok.name, 'เครื่องหน้าร้าน');
   globalThis.__loga = { token: ok.token, uuid: 'dev-1' };
+  // token ไม่หมดอายุแบบ LOGA (ยกเลิกได้ด้วยการปิดบัญชีหรือเปลี่ยนรหัสผ่าน)
+  assert.equal(JSON.parse(Buffer.from(ok.token.split('.')[0], 'base64url').toString()).exp, undefined); assert.equal(ok.expires_in, undefined);
   // รหัสผ่านตรง ๆ ก็เข้าได้ (แปลงเป็น MD5 ให้) · JSON ก็ได้
   const json = await (await fetch(base + '/api/loga/main/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user: 'pos1', pass: made.data.password, uuid: 'x' }) })).json();
   assert.equal(json.code, 200);
