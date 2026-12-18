@@ -970,7 +970,7 @@ export default function (r) {
   r.post('/api/admin/branches/:id/loga-accounts', async (req, b, _u, p) => {
     const { s, br } = await posKeyBranch(req, p.id);
     const user = String(b.user || '').trim().toLowerCase();
-    if (!/^[a-z0-9._-]{3,40}$/.test(user)) throw bad('user_invalid', 'ชื่อผู้ใช้ 3-40 ตัว ใช้ a-z 0-9 . _ - เท่านั้น');
+    if (!/^[a-z0-9._@+-]{3,80}$/.test(user)) throw bad('user_invalid', 'ชื่อผู้ใช้ 3-80 ตัว ใช้ a-z 0-9 . _ - @ + (เป็นอีเมลได้ เช่น shop@gmail.com)');
     const position = b.position === 'manager' ? 'manager' : 'cashier';
     const password = logaPass();
     return tx(async (db) => {

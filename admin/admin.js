@@ -987,7 +987,7 @@
           '<td class="r" style="white-space:nowrap"><button type="button" class="btn ghost sm" data-a="logaResetPw" data-v="' + esc(a.id) + '">ตั้งรหัสใหม่</button> <button type="button" class="btn danger sm" data-a="logaDelete" data-v="' + esc(a.id) + '">ลบ</button></td></tr>').join('') + '</tbody></table></div>'
         : '<p class="muted">สาขานี้ยังไม่มีบัญชี LOGA</p>') +
       '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:12px">' +
-      '<div class="field"><label for="lg-user">ชื่อผู้ใช้ใหม่</label><input id="lg-user" placeholder="เช่น hl01-pos1" autocomplete="off"></div>' +
+      '<div class="field"><label for="lg-user">ชื่อผู้ใช้ใหม่</label><input id="lg-user" placeholder="เช่น hl01-pos1 หรืออีเมล shop@gmail.com" autocomplete="off"></div>' +
       '<div class="field"><label for="lg-name">ชื่อเรียก</label><input id="lg-name" placeholder="เครื่องหน้าร้าน"></div>' +
       '<div class="field"><label for="lg-pos">สิทธิ์</label><select id="lg-pos"><option value="cashier">' + POS_TXT.cashier + '</option><option value="manager">' + POS_TXT.manager + '</option></select></div></div>' +
       errHtml() + '<div class="actions"><button type="button" class="btn" data-a="logaCreate">+ สร้างบัญชี</button><button type="button" class="btn ghost" data-a="close">ปิด</button></div>';

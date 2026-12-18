@@ -13,10 +13,16 @@ import { posTerminal, terminalByKey } from '../auth.js';
 import { hashPassword, checkPassword, signToken, verifyToken, readQrToken, readCouponQr, maskPhone, calcPoints, sha256 } from '../util.js';
 import * as core from '../services/core.js';
 
-// ---------- รูปแบบคำตอบ (แก้ที่นี่ที่เดียวถ้า LOGA ตัวจริงใช้รหัส/ชื่อฟิลด์ต่างไป) ----------
+// ---------- รูปแบบคำตอบตาม LOGA จริง: {"code":200,"msg":"ok","data":{...}} (blog.loga.app/loga-api-integration-guidelines) ----------
+// ผิดพลาด: {"code":4xx,"msg":"..."} · ข้อมูลประกอบ (เช่นรายการซ้ำ) อยู่ใน data
 export const LOGA_OK = 200;
-const okBody = (data) => ({ code: LOGA_OK, msg: 'success', ...data });
-const errBody = (code, msg, extra) => ({ code, msg, ...(extra || {}) });
+const okBody = (data) => ({ code: LOGA_OK, msg: 'ok', data: data ?? {} });
+const errBody = (code, msg, extra) => ({ code, msg, ...(extra ? { data: extra } : {}) });
+// uid แบบ LOGA เป็นตัวเลขล้วน (ส่งกลับมาใน cuid ได้) · MB-0012846 → "12846"
+export const logaUid = (id) => (id ? String(parseInt(String(id).replace(/\D/g, ''), 10) || '') : '');
+// LOGA ส่งเวลาเป็นวินาที (unix) แบบข้อความ
+const unix = (d) => (d ? String(Math.floor(new Date(d).getTime() / 1000)) : null);
+const POSITION = { manager: 'M', cashier: 'S' };
 
 const ENDPOINTS = ['main/login', 'main/get_customer_info', 'main/set_customer_profile', 'points/add_customer_point',
   'points/use_customer_point', 'activities/get_activity_detail', 'activities/check_ref_code'];
@@ -123,7 +129,7 @@ async function pointInfo(memberId, brandId, limit = 20) {
     transaction_id: String(l.id), at: l.at, amount: l.points, name: l.note || l.entry_type, balance: l.balance_after, type: l.entry_type, store_id: l.branch_id || ''
   }));
   const next = w.nextExpiry ? (await one(`SELECT to_char($1::timestamptz AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM-DD') AS d`, [w.nextExpiry])).d : '';
-  return { wallet: w, point: { now: w.balance, expiring: exp.pts, expiring_date: next }, history };
+  return { wallet: w, point: { now: String(w.balance), expiring: exp.pts, expiring_date: next }, history };
 }
 
 async function customerOut(m, w, limit) {
@@ -133,15 +139,18 @@ async function customerOut(m, w, limit) {
     to_char(birth_date, 'DD') AS bd, to_char(birth_date, 'MM') AS bm, to_char(birth_date, 'YYYY') AS by FROM members WHERE id = $1`, [m.id]);
   const [fname, ...rest] = String(m.full_name || '').trim().split(/\s+/);
   const tier = wallet.tier.name;
+  const uid = logaUid(m.id);
+  const level = String(LEVELS[tier]);
   return {
-    uid: m.id, pcard_id: '', name: (ident && ident.display_name) || m.full_name, fname: fname || '', lname: rest.join(' '),
+    // data.card = ข้อมูลบัตรสมาชิกแบบ LOGA (data.card.uid คือรหัสสมาชิกที่ POS ใช้ส่งกลับมาใน cuid)
+    card: { ss_id: w.brandId + ':' + uid, card_id: w.brandId, uid, pcard_id: null, pcard_no: null, created: unix(m.created_at), create_by: m.home_branch_id || '',
+      updated: unix(m.updated_at), expired: null, status: m.status === 'active' ? 'A' : 'D', mid: w.brandId, level, level_text: LEVEL_TEXT[tier], card_type: 'digital' },
+    uid, member_id: m.id, name: (ident && ident.display_name) || m.full_name, fname: fname || '', lname: rest.join(' '),
     tel: maskPhone(m.phone), mail: m.email || '', address: m.address || '', gender: m.gender || '',
     birthday: { day: t.bd || '', month: t.bm || '', year: t.by || '' },
     social: { line: ident ? { name: ident.display_name || '', picture: ident.picture_url || '' } : null },
-    level: LEVELS[tier], level_text: LEVEL_TEXT[tier], level_fixed: wallet.tierFloor ? LEVELS[wallet.tierFloor] : 0,
-    credits: 0,
-    ss_id: w.brandId + ':' + m.id, card_id: w.brandId, created: t.created, create_by: m.home_branch_id || '', updated: t.updated,
-    expired: null, status: m.status, mid: w.brandId, card_type: 'digital', pcard_no: '',
+    level, level_text: LEVEL_TEXT[tier], level_fixed: wallet.tierFloor ? String(LEVELS[wallet.tierFloor]) : '0',
+    credits: 0, created: t.created, updated: t.updated,
     point, history
   };
 }
@@ -241,15 +250,15 @@ export default function (r) {
     fails.delete(user);
     await q('UPDATE loga_accounts SET last_login_at = now() WHERE id = $1', [a.id]);
     return { token: signToken({ lg: a.id, ud: uuid || undefined, pv: passVer(a.pass_hash) }, TOKEN_TTL), expires_in: TOKEN_TTL,
-      mid: a.brand_id, name: a.name, position: a.position, store_id: a.branch_id, store_name: a.branch_name };
-  }, (b, out) => (out.code === LOGA_OK ? 'เข้าสู่ระบบ ' + out.store_id : out.msg));
+      mid: a.brand_id, name: a.name, position: POSITION[a.position] || 'S', store_id: a.branch_id, store_name: a.branch_name };
+  }, (b, out) => (out.code === LOGA_OK ? 'เข้าสู่ระบบ ' + out.data.store_id : out.msg));
 
   // ---------- 02 main/get_customer_info ----------
   api('main/get_customer_info', async (req, p) => {
     const w = await who(req, p); await checkCard(p, w);
     const m = await findMember(p);
     return customerOut(m, w, Math.min(100, Math.max(0, parseInt(p.limit, 10) || 20)));
-  }, (b, out) => out.uid || out.msg);
+  }, (b, out) => (out.code === LOGA_OK ? out.data.member_id : out.msg));
 
   // ---------- 03 main/set_customer_profile ----------
   // level: ตั้งระดับขั้นต่ำ (1/SILVER = เลิกตั้ง กลับไปคิดตามแต้ม) · ช่องอื่นที่ส่งมาจะถูกแก้ด้วย (ไม่ส่ง = ไม่แตะ) · ใช้ได้เฉพาะบัญชี manager
@@ -288,7 +297,7 @@ export default function (r) {
         before, { ...set, ...(hasLevel ? { level } : {}) });
     });
     return customerOut(await one('SELECT * FROM members WHERE id = $1', [m.id]), w, 5);
-  }, (b, out) => out.uid ? out.uid + ' → ' + out.level_text : out.msg);
+  }, (b, out) => (out.code === LOGA_OK ? out.data.member_id + ' → ' + out.data.level_text : out.msg));
 
   // ---------- 06 points/add_customer_point ----------
   // point = แต้มที่ให้ (ไม่ส่ง = คิดจาก cost ตามกฎแต้มของแบรนด์) · reference = เลขบิล/ใบเสร็จ กันให้แต้มซ้ำ
@@ -318,9 +327,9 @@ export default function (r) {
         const { last, count } = await lastByRef(db, 'loga_add', 'loga_add_rev', refId);
         // มีบิลแต่ไม่มีรายการเพิ่มแต้มจาก LOGA = บิลมาจาก /api/pos/transactions (แต้มให้ไปแล้วตอนปิดบิล)
         if (bill && !last)
-          throw Object.assign(conflict('bill_recorded', 'บิล ' + ref + ' ได้แต้มจากระบบ POS ไปแล้ว'), { extra: { duplicate: 1, uid: bill.member_id || '', point_added: bill.points_earned } });
+          throw Object.assign(conflict('bill_recorded', 'บิล ' + ref + ' ได้แต้มจากระบบ POS ไปแล้ว'), { extra: { duplicate: 1, uid: logaUid(bill.member_id), point_added: bill.points_earned } });
         if (last && !replace) throw Object.assign(conflict('duplicate', 'เลขอ้างอิง ' + ref + ' บันทึกแล้ว (ส่ง replace_duplicate=1 ถ้าต้องการแทนที่)'),
-          { extra: { duplicate: 1, uid: last.member_id, transaction_id: String(last.id), point_added: last.points } });
+          { extra: { duplicate: 1, uid: logaUid(last.member_id), transaction_id: String(last.id), point_added: last.points } });
         if (last) {
           await core.debit(db, { memberId: last.member_id, brandId: last.brand_id, branchId: w.branchId, type: 'refund', points: last.points, refType: 'loga_add_rev', refId: String(last.id),
             key: 'loga-add-rev:' + last.id, note: 'แทนที่รายการ ' + ref, actorType: 'pos', actorId: w.actor, capAtBalance: true });
@@ -342,8 +351,8 @@ export default function (r) {
       return out;
     });
     const { point: pt, history } = await pointInfo(m.id, w.brandId, 5);
-    return { uid: m.id, transaction_id: res.ledgerId ? String(res.ledgerId) : '', point_added: point, reference: ref || '', point: pt, history };
-  }, (b, out) => (out.code === LOGA_OK ? '+' + out.point_added + ' แต้ม' : out.msg));
+    return { uid: logaUid(m.id), member_id: m.id, transaction_id: res.ledgerId ? String(res.ledgerId) : '', point_added: point, reference: ref || '', point: pt, history };
+  }, (b, out) => (out.code === LOGA_OK ? '+' + out.data.point_added + ' แต้ม' : out.msg));
 
   // ---------- 07 points/use_customer_point ----------
   // pp_id = รหัสของรางวัล (หลังบ้าน › ของรางวัล) → ตัดแต้มตามราคารางวัล ออกคูปองแล้วบันทึกว่าใช้ที่ร้านทันที (ไม่ค้างในบัตร LINE)
@@ -366,7 +375,7 @@ export default function (r) {
         if (!rw || rw.brand_id !== w.brandId) throw notFound('ไม่พบของรางวัล pp_id ' + ppId);
         if (point !== null && point !== rw.points_cost) throw bad('point_mismatch', 'ของรางวัลนี้ใช้ ' + rw.points_cost + ' แต้ม ไม่ใช่ ' + point);
         const red = await core.redeem(db, { memberId: m.id, rewardId: rw.id, key: 'loga:' + w.branchId + ':' + (ref || crypto.randomUUID()) + ':' + rw.id });
-        if (red.duplicate) throw Object.assign(conflict('duplicate', 'เลขอ้างอิง ' + ref + ' แลกรางวัลนี้แล้ว'), { extra: { duplicate: 1, uid: m.id, coupon_code: red.coupon ? red.coupon.code : '' } });
+        if (red.duplicate) throw Object.assign(conflict('duplicate', 'เลขอ้างอิง ' + ref + ' แลกรางวัลนี้แล้ว'), { extra: { duplicate: 1, uid: logaUid(m.id), coupon_code: red.coupon ? red.coupon.code : '' } });
         await db.q("UPDATE member_coupons SET status = 'used', used_at = now(), used_branch_id = $2, used_by = $3 WHERE id = $1", [red.coupon.id, w.branchId, w.actor]);
         await core.audit(db, by(w), 'loga_use_point', { type: 'member', id: m.id }, 'แลก ' + rw.name + ' -' + rw.points_cost + ' แต้ม' + (ref ? ' · ' + ref : '') + (remark ? ' · ' + remark : ''));
         return { ledgerId: red.coupon.source_ref, used: rw.points_cost, coupon: { code: red.coupon.code, name: rw.name } };
@@ -377,7 +386,7 @@ export default function (r) {
       if (ref) {
         const { last, count } = await lastByRef(db, 'loga_use', 'loga_use_rev', refId);
         if (last && !replace) throw Object.assign(conflict('duplicate', 'เลขอ้างอิง ' + ref + ' ตัดแต้มแล้ว (ส่ง replace_duplicate=1 ถ้าต้องการแทนที่)'),
-          { extra: { duplicate: 1, uid: last.member_id, transaction_id: String(last.id), point_used: -last.points } });
+          { extra: { duplicate: 1, uid: logaUid(last.member_id), transaction_id: String(last.id), point_used: -last.points } });
         if (last) await undoDebit(db, last, w, 'แทนที่รายการ ' + ref);
         version = count + 1;
       }
@@ -387,9 +396,9 @@ export default function (r) {
       return { ledgerId: d.ledgerId, used: point, coupon: null };
     });
     const { point: pt, history } = await pointInfo(m.id, w.brandId, 5);
-    return { uid: m.id, transaction_id: String(res.ledgerId), point_used: res.used, reference: ref || '', pp_id: ppId || '',
+    return { uid: logaUid(m.id), member_id: m.id, transaction_id: String(res.ledgerId), point_used: res.used, reference: ref || '', pp_id: ppId || '',
       ...(res.coupon ? { coupon_code: res.coupon.code, reward_name: res.coupon.name } : {}), point: pt, history };
-  }, (b, out) => (out.code === LOGA_OK ? '-' + out.point_used + ' แต้ม' : out.msg));
+  }, (b, out) => (out.code === LOGA_OK ? '-' + out.data.point_used + ' แต้ม' : out.msg));
 
   // ---------- 04 activities/get_activity_detail ----------
   // กิจกรรม = ของรางวัลแลกแต้ม (R<id>) และคูปองที่แจกอยู่ (C<id>) ของแบรนด์ · activity_id ว่าง = รายการที่เปิดอยู่ทั้งหมด
@@ -418,7 +427,7 @@ export default function (r) {
     ];
     if (aid) { if (!list.length) throw notFound('ไม่พบกิจกรรม ' + aid); return { activity: list[0] }; }
     return { total: list.length, activities: list };
-  }, (b, out) => (out.activity ? out.activity.activity_id : (out.total ?? 0) + ' กิจกรรม'));
+  }, (b, out) => (out.code !== LOGA_OK ? out.msg : out.data.activity ? out.data.activity.activity_id : (out.data.total ?? 0) + ' กิจกรรม'));
 
   // ---------- 05 activities/check_ref_code ----------
   // ตรวจรหัสโดยไม่เปลี่ยนสถานะ: รหัสคูปอง (HL-XXXX) · Voucher (VC-XXXX-XXXX) · QR คูปอง (CQ.) · โค้ดโปรโมชัน · เลขอ้างอิง/เลขบิลที่บันทึกแต้มแล้ว
@@ -432,7 +441,7 @@ export default function (r) {
       const cq = readCouponQr(raw);
       if (!cq) return { ref_code: raw, valid: 0, type: 'coupon_qr', status: 'invalid', reason: 'QR คูปองไม่ถูกต้อง' };
       c = await one('SELECT c.*, t.title, t.kind FROM member_coupons c JOIN coupon_templates t ON t.id = c.template_id WHERE c.id = $1', [cq.couponId]);
-      if (c && cq.expired) return { ref_code: raw, valid: 0, type: 'coupon_qr', status: 'qr_expired', activity_id: 'C' + c.template_id, name: c.title, uid: c.member_id || '', reason: 'QR หมดอายุ ให้ลูกค้ากด "ใช้คูปอง" ใหม่' };
+      if (c && cq.expired) return { ref_code: raw, valid: 0, type: 'coupon_qr', status: 'qr_expired', activity_id: 'C' + c.template_id, name: c.title, uid: logaUid(c.member_id), reason: 'QR หมดอายุ ให้ลูกค้ากด "ใช้คูปอง" ใหม่' };
     } else {
       c = await one('SELECT c.*, t.title, t.kind FROM member_coupons c JOIN coupon_templates t ON t.id = c.template_id WHERE c.code = $1', [core.normVoucherCode(raw)]);
     }
@@ -444,7 +453,7 @@ export default function (r) {
       else if (member && c.member_id && c.member_id !== member) reason = 'ไม่ใช่ของสมาชิกนี้';
       else if (status !== 'ready') reason = status === 'used' ? 'ใช้ไปแล้ว' : status === 'expired' ? 'หมดอายุแล้ว' : 'ถูกยกเลิกแล้ว';
       return { ref_code: c.code, valid: reason ? 0 : 1, type: c.kind === 'voucher' ? 'voucher' : 'coupon', status, reason, activity_id: 'C' + c.template_id, name: c.title,
-        uid: c.member_id || '', expired_at: used.exp || '', used_at: c.used_at ? used.used_at : '', used_store_id: c.used_branch_id || '' };
+        uid: logaUid(c.member_id), expired_at: used.exp || '', used_at: c.used_at ? used.used_at : '', used_store_id: c.used_branch_id || '' };
     }
     const pc = await one(`SELECT p.*, t.title, ${TS('p.expires_at')} AS exp FROM promo_codes p JOIN coupon_templates t ON t.id = p.coupon_template_id WHERE p.code = $1`, [raw.toUpperCase()]);
     if (pc) {
@@ -461,9 +470,9 @@ export default function (r) {
     const led = await one(`SELECT id, member_id, points, ref_type, ${TS('created_at')} AS at FROM point_ledger l WHERE ref_type IN ('loga_add', 'loga_use') AND ref_id = $1
       AND NOT EXISTS (SELECT 1 FROM point_ledger r WHERE r.ref_type IN ('loga_add_rev', 'loga_use_rev') AND r.ref_id = l.id::text) ORDER BY id DESC LIMIT 1`, [w.branchId + ':' + raw]);
     if (bill || led) {
-      return { ref_code: raw, valid: 0, type: 'reference', status: 'used', reason: 'เลขอ้างอิงนี้บันทึกแต้มแล้ว', uid: (led && led.member_id) || (bill && bill.member_id) || '',
+      return { ref_code: raw, valid: 0, type: 'reference', status: 'used', reason: 'เลขอ้างอิงนี้บันทึกแต้มแล้ว', uid: logaUid((led && led.member_id) || (bill && bill.member_id)),
         transaction_id: led ? String(led.id) : '', amount: led ? led.points : bill.points_earned, cost: bill ? Number(bill.total) : null, used_at: (led && led.at) || bill.at, used_store_id: w.branchId };
     }
     return { ref_code: raw, valid: 0, type: 'unknown', status: 'not_found', reason: 'ไม่พบรหัสนี้' };
-  }, (b, out) => (out.code === LOGA_OK ? out.type + ' · ' + out.status : out.msg));
+  }, (b, out) => (out.code === LOGA_OK ? out.data.type + ' · ' + out.data.status : out.msg));
 }
