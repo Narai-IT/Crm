@@ -21,7 +21,7 @@ try {
   } else if (cmd === 'loga-account') {
     const user = String(b || '').trim().toLowerCase();
     const br = await one('SELECT id FROM branches WHERE id = $1', [a]);
-    if (!br || !/^[a-z0-9._-]{3,40}$/.test(user)) throw new Error('ใช้: loga-account <branchId> <user> [cashier|manager]');
+    if (!br || !/^[a-z0-9._@+-]{3,80}$/.test(user)) throw new Error('ใช้: loga-account <branchId> <user> [cashier|manager]');
     const position = process.argv[5] === 'manager' ? 'manager' : 'cashier';
     const pw = crypto.randomBytes(9).toString('base64url');
     await q(`INSERT INTO loga_accounts (id, name, position, branch_id, pass_hash, created_by) VALUES ($1,$1,$2,$3,$4,'cli')
