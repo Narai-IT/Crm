@@ -109,7 +109,7 @@
     const b = S.brand; const d = S.data;
     if (S.page === 'dash') d.dash = await api('GET', '/api/admin/dashboard?brand=' + b + '&period=' + encodeURIComponent(S.dp));
     if (S.page === 'rewards') [d.rewards, d.tpls] = await Promise.all([api('GET', '/api/admin/rewards'), api('GET', '/api/admin/coupon-templates?brand=' + b)]);
-    if (S.page === 'coupons') d.coupons = await api('GET', '/api/admin/coupon-templates?brand=' + b);
+    if (S.page === 'coupons') { d.coupons = await api('GET', '/api/admin/coupon-templates?brand=' + b); if (S.cd) await loadCd(); }
     if (S.page === 'rules') d.rules = await api('GET', '/api/admin/earn-rules');
     if (S.page === 'members') {
       [d.members, d.tags] = await Promise.all([api('GET', '/api/admin/members?' + memberQs()), api('GET', '/api/admin/tags?brand=' + b)]);
@@ -290,6 +290,7 @@
     return ['เปิดใช้งาน', 'pill'];
   }
   function couponsView() {
+    if (S.cd && S.data.cdSum) return couponDetailView();
     const all = (S.data.coupons || []).filter((t) => t.brand_id === S.brand || t.brand_id === null);
     const f = S.cfilter || 'all';
     const list = all.filter((t) => f === 'all' || t.kind === f);
@@ -299,15 +300,140 @@
         list.map((t) => {
           const st = couponState(t);
           return '<tr class="' + (st[1] === 'pill' ? '' : 'off') + '"><td>' + (t.image_id ? '<img class="thumb" alt="" src="/api/public/coupon-images/' + t.image_id + '">' : '<span class="thumb badge">' + esc(t.badge_big) + '</span>') + '</td>' +
-            '<td><b>' + esc(t.title) + '</b>' + (t.code ? '<br><small>โค้ด <b>' + esc(t.code) + '</b></small>' : '') + (t.brand_id ? '' : '<br><small class="muted">ทุกแบรนด์</small>') + '</td>' +
+            '<td><button class="link" data-a="cdOpen" data-v="' + t.id + '">' + esc(t.title) + '</button>' + (t.code ? '<br><small>โค้ด <b>' + esc(t.code) + '</b></small>' : '') + (t.brand_id ? '' : '<br><small class="muted">ทุกแบรนด์</small>') + '</td>' +
             '<td>' + esc(KIND_NAME[t.kind] || t.kind) + (t.branch_ids ? '<br><small class="muted">สมัครที่ ' + esc(t.branch_ids.map(branchLabel).join(', ')) + '</small>' : '') + (t.audience_tiers && t.audience_tiers.length ? '<br><small class="muted">' + esc(tiersText(t.audience_tiers)) + '</small>' : '') +
               (t.auto_send ? '<br><small class="muted">ส่ง' + esc(schedText({ kind: t.sched_kind, day: t.sched_day, date: t.sched_date, time: t.sched_time })) + '</small><br><small class="muted">รอบถัดไป ' + (t.next_round && t.is_active ? esc(dt(t.next_round)) : '-') + '</small>' : '') + '</td>' +
             '<td>' + esc(valueText(t)) + (Number(t.min_spend) ? '<br><small class="muted">ขั้นต่ำ ' + fmt(t.min_spend) + ' บาท</small>' : '') + '</td>' +
             '<td><small>' + (t.validity === 'dates' ? date(t.valid_from) + ' - ' + date(t.valid_to) : t.valid_days + ' วันหลังได้รับ') + '<br>' + daysText(t.use_days) + '</small></td>' +
-            '<td class="r num">' + fmt(t.issued) + (t.max_issue ? ' / ' + fmt(t.max_issue) : '') + '<br><small class="muted">ใช้แล้ว ' + fmt(t.used) + '</small>' + (t.kind === 'voucher' && t.paper ? '<br><small class="muted">กระดาษ ' + fmt(t.paper) + '</small>' : '') + '</td>' +
+            '<td class="r num"><button class="link" data-a="cdOpen" data-v="' + t.id + '" aria-label="ดูผู้ได้รับคูปอง ' + esc(t.title) + '">' + fmt(t.issued) + '</button>' + (t.max_issue ? ' / ' + fmt(t.max_issue) : '') + '<br><small class="muted">ใช้แล้ว ' + fmt(t.used) + '</small>' + (t.kind === 'voucher' && t.paper ? '<br><small class="muted">กระดาษ ' + fmt(t.paper) + '</small>' : '') + '</td>' +
             '<td><span class="' + st[1] + '">' + st[0] + '</span></td>' +
-            '<td class="r" style="white-space:nowrap">' + (t.brand_id || S.staff.role === 'super' ? (t.kind === 'voucher' ? '<button class="btn sm" data-a="vouchers" data-v="' + t.id + '">Voucher กระดาษ</button> ' : '') + '<button class="btn ghost sm" data-a="editCoupon" data-v="' + t.id + '">แก้ไข</button> <button class="btn ghost sm" data-a="toggleCoupon" data-v="' + t.id + '">' + (t.is_active ? 'ปิด' : 'เปิด') + '</button> <button class="btn danger sm" data-a="delCoupon" data-v="' + t.id + '">ลบ</button>' : '') + '</td></tr>';
+            '<td class="r" style="white-space:nowrap"><button class="btn sm" data-a="cdOpen" data-v="' + t.id + '">ผู้ได้รับ / ประวัติ</button> ' + (t.brand_id || S.staff.role === 'super' ? (t.kind === 'voucher' ? '<button class="btn sm" data-a="vouchers" data-v="' + t.id + '">Voucher กระดาษ</button> ' : '') + '<button class="btn ghost sm" data-a="editCoupon" data-v="' + t.id + '">แก้ไข</button> <button class="btn ghost sm" data-a="toggleCoupon" data-v="' + t.id + '">' + (t.is_active ? 'ปิด' : 'เปิด') + '</button> <button class="btn danger sm" data-a="delCoupon" data-v="' + t.id + '">ลบ</button>' : '') + '</td></tr>';
         }).join('') + '</tbody></table></div>' : '<p class="muted">ยังไม่มีคูปองประเภทนี้</p>') + '</div>';
+  }
+
+  /* ---------- รายละเอียดคูปอง: แจกให้ใครไปบ้าง + ประวัติการใช้ ---------- */
+  const CD_ST = { ready: ['ยังไม่ใช้', 'pill'], used: ['ใช้แล้ว', 'pill used'], expired: ['หมดอายุ', 'pill off'], void: ['ยกเลิก', 'pill bad'] };
+  const CD_SRC = { welcome: 'ต้อนรับสมาชิกใหม่', redeem: 'แลกแต้ม', code: 'กรอกโค้ด', birthday: 'วันเกิด', auto: 'แจกอัตโนมัติ', campaign: 'แคมเปญ LINE', manual: 'พนักงานมอบให้', gift: 'ของขวัญ', voucher: 'Voucher กระดาษ' };
+  const CD_EV = { issue: ['แจก', 'pill'], use: ['ใช้', 'pill used'], expire: ['หมดอายุ', 'pill off'], void: ['ยกเลิก', 'pill bad'] };
+  const CD_PER = [['all', 'ทุกช่วงเวลา'], ['today', 'วันนี้'], ['yesterday', 'เมื่อวานนี้'], ['week', 'สัปดาห์นี้'], ['month', 'เดือนนี้'], ['lastmonth', 'เดือนที่แล้ว']];
+  const cdNew = (id) => ({ id, tab: 'members', st: '', src: '', q: '', branch: '', period: 'all', page: 1 });
+  function cdQs(c, extra) {
+    const p = new URLSearchParams({ tab: c.tab, page: c.page });
+    if (c.q) p.set('q', c.q);
+    if (c.tab === 'members') { if (c.st) p.set('status', c.st); if (c.src) p.set('source', c.src); }
+    if (c.tab === 'usage') { if (c.branch) p.set('branch', c.branch); if (c.period !== 'all') p.set('period', c.period); }
+    for (const k in extra || {}) p.set(k, extra[k]);
+    return p.toString();
+  }
+  async function loadCd() {
+    const c = S.cd; const base = '/api/admin/coupon-templates/' + c.id;
+    [S.data.cdSum, S.data.cdList] = await Promise.all([api('GET', base + '/summary'), api('GET', base + '/coupons?' + cdQs(c))]);
+  }
+  // ได้มาจากไหน: [ข้อความหลัก, รายละเอียด]
+  function cdSource(r) {
+    const ref = String(r.source_ref || '');
+    if (r.source === 'gift' && ref.startsWith('round:')) {
+      const k = ref.split(':')[2] || '';
+      const when = /^\d{4}-\d{2}$/.test(k) ? TH_M[Number(k.slice(5)) - 1] + ' ' + (Number(k.slice(0, 4)) + 543) : /^W\d{4}-\d{2}-\d{2}$/.test(k) ? 'สัปดาห์ ' + date(k.slice(1) + 'T12:00:00+07:00') : 'ครั้งเดียว';
+      return ['ส่งตามรอบอัตโนมัติ', 'รอบ ' + when];
+    }
+    if (r.source === 'gift' && ref.startsWith('gift:')) return ['พนักงานมอบให้', 'โดย ' + ref.split(':')[1]];
+    if (r.source === 'code') return ['กรอกโค้ด', ref];
+    if (r.source === 'voucher') return ['Voucher กระดาษ', 'ชุด ' + (ref.split(':')[1] || '-')];
+    return [CD_SRC[r.source] || r.source, ''];
+  }
+  function cdVoidWhy(r) { return r.source === 'redeem' ? 'ยกเลิกการแลกแต้ม (คืนแต้มแล้ว)' : r.source === 'voucher' ? 'ยกเลิก Voucher (เช่น ใบหาย)' : 'ยกเลิก'; }
+  function cdMemberCell(r) {
+    if (!r.member_id) return '<td><span class="muted">ไม่ผูกสมาชิก</span></td>';
+    return '<td class="mem"><button class="link" data-a="cdMember" data-v="' + esc(r.member_id) + '" title="เปิดข้อมูลสมาชิก">' + esc(r.member_name || r.member_id) + '</button><small>' + esc(r.member_id) + (r.phone ? ' · ' + esc(r.phone) : '') + '</small></td>';
+  }
+  function cdPager(res) {
+    const pages = Math.max(1, Math.ceil(res.total / res.size));
+    return '<div class="pager"><button class="btn ghost sm" data-a="cdPage" data-v="' + (res.page - 1) + '"' + (res.page <= 1 ? ' disabled' : '') + ' aria-label="ก่อนหน้า">‹</button>' +
+      '<span>หน้า <b>' + res.page + '</b> / ' + pages + ' · ทั้งหมด ' + fmt(res.total) + ' รายการ</span><button class="btn ghost sm" data-a="cdPage" data-v="' + (res.page + 1) + '"' + (res.page >= pages ? ' disabled' : '') + ' aria-label="ถัดไป">›</button></div>';
+  }
+  function couponDetailView() {
+    const sum = S.data.cdSum; const t = sum.template; const k = sum.kpi; const c = S.cd; const res = S.data.cdList;
+    const st = couponState(t); const voucher = t.kind === 'voucher';
+    const rate = k.issued ? Math.round(k.used / k.issued * 100) : 0;
+    const kpi = (label, big, sub, bar) => '<div class="kpi"><small class="muted">' + label + '</small><b class="num">' + big + '</b><small class="muted">' + sub + '</small>' + (bar != null ? '<div class="kbar"><i style="width:' + bar + '%"></i></div>' : '') + '</div>';
+    const head = '<button class="back" data-a="cdBack">← กลับไปรายการคูปอง</button>' +
+      '<div class="card"><div class="cd-head">' + (t.image_id ? '<img class="cd-badge" alt="" src="/api/public/coupon-images/' + t.image_id + '">' : '<div class="cd-badge">' + esc(t.badge_big) + '</div>') +
+        '<div class="cd-meta"><h2>' + esc(t.title) + ' <span class="' + st[1] + '">' + st[0] + '</span></h2><div class="facts">' +
+          '<span>ประเภท <b>' + esc(KIND_NAME[t.kind] || t.kind) + '</b></span><span>' + (voucher ? '' : 'ส่วนลด ') + '<b>' + esc(valueText(t)) + '</b></span>' +
+          '<span>ใช้ได้ <b>' + (t.validity === 'dates' ? date(t.valid_from) + ' - ' + date(t.valid_to) : t.valid_days + ' วันหลังได้รับ') + '</b></span>' +
+          (t.code ? '<span>โค้ด <b>' + esc(t.code) + '</b></span>' : '') +
+          (t.auto_send ? '<span>ส่ง' + esc(schedText({ kind: t.sched_kind, day: t.sched_day, date: t.sched_date, time: t.sched_time })) + '</span>' : '') + '</div></div>' +
+        '<div class="cd-act"><button class="btn ghost sm" data-a="cdExport">ดาวน์โหลด CSV</button>' + (t.brand_id || S.staff.role === 'super' ? '<button class="btn ghost sm" data-a="cdEdit">แก้ไขคูปอง</button>' : '') + '</div></div></div>' +
+      '<div class="kpis">' +
+        kpi('แจกไปแล้ว', fmt(k.issued) + ' <small>ใบ</small>', k.members ? 'สมาชิก ' + fmt(k.members) + ' คน' : '&nbsp;') +
+        kpi('ใช้แล้ว', fmt(k.used) + ' <small>ใบ</small>', 'อัตราการใช้ ' + rate + '%', rate) +
+        kpi('ยังไม่ใช้', fmt(k.ready) + ' <small>ใบ</small>', k.soon ? 'จะหมดอายุใน 7 วัน ' + fmt(k.soon) + ' ใบ' : 'ไม่มีใบใกล้หมดอายุ') +
+        kpi('หมดอายุ / ยกเลิก', fmt(k.expired) + ' / ' + fmt(k.void), 'ไม่ได้ใช้') +
+        kpi(voucher ? 'มูลค่าที่ใช้แทนเงิน' : 'ส่วนลดที่ให้ไป', '฿' + fmt(k.discount), k.priced < k.used ? 'ไม่รวม ' + fmt(k.used - k.priced) + ' ใบที่ใช้ก่อนเริ่มจดยอด' : 'เฉลี่ยใบละ ฿' + fmt(k.priced ? Math.round(k.discount / k.priced) : 0)) +
+        kpi('ยอดบิลที่ใช้คูปองนี้', '฿' + fmt(k.bill_total), fmt(k.bills) + ' บิล · เฉลี่ย ฿' + fmt(k.bills ? Math.round(k.bill_total / k.bills) : 0)) +
+      '</div>';
+    const tabs = '<div class="cd-tabs" role="tablist">' + [['members', 'สมาชิกที่ได้รับ (' + fmt(k.issued) + ')'], ['usage', 'ประวัติการใช้ (' + fmt(k.used) + ')'], ['log', 'ความเคลื่อนไหวทั้งหมด']]
+      .map((x) => '<button role="tab" data-a="cdTab" data-v="' + x[0] + '" aria-selected="' + (c.tab === x[0]) + '">' + x[1] + '</button>').join('') + '</div>';
+    const opt = (list, cur) => list.map((o) => '<option value="' + esc(o[0]) + '"' + (String(cur) === String(o[0]) ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('');
+    const ph = c.tab === 'members' ? 'ชื่อ, เบอร์, เลขสมาชิก, รหัสคูปอง' : 'ชื่อ, เบอร์, เลขสมาชิก, รหัสคูปอง, เลขบิล';
+    let bar = '<form class="mtop" data-f="cdsearch" role="search"><div class="srch"><label class="sr" for="cdq">ค้นหา</label><input id="cdq" name="q" type="search" placeholder="' + ph + '" value="' + esc(c.q) + '"><button class="btn" aria-label="ค้นหา">ค้นหา</button></div>';
+    if (c.tab === 'members' && sum.sources.length > 1) bar += '<select name="src" aria-label="ได้จาก">' + opt([['', 'ได้จาก: ทุกช่องทาง']].concat(sum.sources.map((x) => [x.source, (CD_SRC[x.source] || x.source) + ' (' + fmt(x.n) + ')'])), c.src) + '</select>';
+    if (c.tab === 'usage') bar += '<select name="branch" aria-label="สาขา">' + opt([['', 'ทุกสาขา']].concat(sum.branches.map((b) => [b.id || '', b.name || b.id || 'ไม่ระบุสาขา'])), c.branch) + '</select>' +
+      '<select name="period" aria-label="ช่วงเวลา">' + opt(CD_PER, c.period) + '</select>';
+    bar += '</form>';
+    let body = '';
+    if (c.tab === 'members') {
+      body = '<div class="chips" role="group" aria-label="กรองสถานะ">' + [['', 'ทั้งหมด', k.issued], ['ready', 'ยังไม่ใช้', k.ready], ['used', 'ใช้แล้ว', k.used], ['expired', 'หมดอายุ', k.expired], ['void', 'ยกเลิก', k.void]]
+        .map((x) => '<button type="button" data-a="cdSt" data-v="' + x[0] + '" aria-pressed="' + (c.st === x[0]) + '">' + x[1] + ' ' + fmt(x[2]) + '</button>').join('') + '</div>';
+      body += res.rows.length ? '<div class="wrap"><table class="tbl"><thead><tr><th>สมาชิก</th><th>รหัสคูปอง</th><th>ได้จาก</th><th>ได้รับเมื่อ</th><th>หมดอายุ</th><th>สถานะ</th><th>ใช้เมื่อ / ที่</th></tr></thead><tbody>' +
+        res.rows.map((r) => {
+          const s = cdSource(r); const left = Math.ceil((new Date(r.expires_at) - Date.now()) / 864e5);
+          return '<tr>' + cdMemberCell(r) + '<td class="code">' + esc(r.code) + '</td><td>' + esc(s[0]) + (s[1] ? '<br><small class="muted">' + esc(s[1]) + '</small>' : '') + '</td>' +
+            '<td class="nowrap"><small>' + dt(r.issued_at) + '</small></td><td class="nowrap"><small>' + date(r.expires_at) + '</small>' + (r.status === 'ready' && left <= 7 ? '<br><span class="pill warn">อีก ' + Math.max(0, left) + ' วัน</span>' : '') + '</td>' +
+            '<td><span class="' + CD_ST[r.status][1] + '">' + CD_ST[r.status][0] + '</span></td>' +
+            '<td><small>' + (r.status === 'used' ? dt(r.used_at) + '<br><span class="muted">' + esc(r.branch_name || r.used_branch_id || '-') + (r.bill ? ' · บิล ' + esc(r.bill) : '') + '</span>'
+              : r.status === 'void' ? (r.voided_at ? dt(r.voided_at) + '<br>' : '') + '<span class="muted">' + esc(cdVoidWhy(r)) + '</span>' : '<span class="muted">-</span>') + '</small></td></tr>';
+        }).join('') + '</tbody></table></div>' + cdPager(res) : '<p class="muted">ไม่พบรายการที่ตรงกับตัวกรอง</p>';
+    } else if (c.tab === 'usage') {
+      body = (sum.branches.length ? '<div class="cd-split">' + sum.branches.map((b) => '<div><span class="muted">' + esc(b.name || b.id || 'ไม่ระบุสาขา') + '</span><b class="num">' + fmt(b.used) + ' ครั้ง</b><small class="muted">' + (voucher ? 'มูลค่า' : 'ส่วนลด') + 'รวม ฿' + fmt(b.discount) + '</small></div>').join('') + '</div>' : '');
+      body += res.rows.length ? '<div class="wrap"><table class="tbl"><thead><tr><th>ใช้เมื่อ</th><th>สมาชิก</th><th>รหัสคูปอง</th><th>สาขา</th><th>บิล</th><th class="r">ยอดบิล</th><th class="r">' + (voucher ? 'ใช้แทนเงิน' : 'ส่วนลด') + '</th><th>ทำรายการโดย</th></tr></thead><tbody>' +
+        res.rows.map((r) => '<tr><td class="nowrap"><small>' + dt(r.used_at) + '</small></td>' + cdMemberCell(r) + '<td class="code">' + esc(r.code) + '</td><td><small>' + esc(r.branch_name || r.used_branch_id || '-') + '</small></td>' +
+          '<td class="code">' + esc(r.bill || '-') + '</td><td class="r num">' + (r.bill_total != null ? '฿' + fmt(r.bill_total) : '-') + '</td><td class="r num">' + (r.amount != null ? '<b>-฿' + fmt(r.amount) + '</b>' : '<span class="muted">-</span>') + '</td>' +
+          '<td><small class="muted">' + esc(r.used_by || '-') + '</small></td></tr>').join('') + '</tbody></table></div>' + cdPager(res) : '<p class="muted">' + (k.used ? 'ไม่พบรายการที่ตรงกับตัวกรอง' : 'ยังไม่มีการใช้คูปองนี้') + '</p>';
+      body += '<p class="muted cd-note">ถ้าร้านยกเลิกบิลทั้งบิล คูปองจะกลับเป็น "ยังไม่ใช้" (ถ้ายังไม่หมดอายุ) และหายจากรายการนี้</p>';
+    } else {
+      body = '<p class="muted cd-note">ทุกเหตุการณ์ของคูปองนี้ เรียงจากล่าสุด: ใครได้ ใช้ที่ไหน หมดอายุ หรือถูกยกเลิก</p>';
+      body += res.rows.length ? '<div class="wrap"><table class="tbl"><thead><tr><th>เวลา</th><th>เหตุการณ์</th><th>สมาชิก</th><th>รหัสคูปอง</th><th>รายละเอียด</th></tr></thead><tbody>' +
+        res.rows.map((r) => {
+          const s = cdSource(r);
+          const d = r.ev === 'issue' ? s[0] + (s[1] ? ' · ' + s[1] : '') : r.ev === 'use' ? (r.branch_name || r.used_branch_id || '-') + (r.bill ? ' · บิล ' + r.bill : '') + (r.amount != null ? ' · ' + (voucher ? 'ใช้แทนเงิน' : 'ลด') + ' ฿' + fmt(r.amount) : '')
+            : r.ev === 'expire' ? 'ไม่ได้ใช้ภายในกำหนด' : cdVoidWhy(r);
+          return '<tr><td class="nowrap"><small>' + dt(r.at) + '</small></td><td><span class="' + CD_EV[r.ev][1] + '">' + CD_EV[r.ev][0] + '</span></td>' + cdMemberCell(r) + '<td class="code">' + esc(r.code) + '</td><td><small>' + esc(d) + '</small></td></tr>';
+        }).join('') + '</tbody></table></div>' + cdPager(res) : '<p class="muted">ไม่พบรายการ</p>';
+    }
+    return head + '<div class="card">' + tabs + bar + body + '</div>';
+  }
+  async function cdExport() {
+    const c = S.cd; const t = S.data.cdSum.template;
+    const res = await api('GET', '/api/admin/coupon-templates/' + c.id + '/coupons?' + cdQs({ ...c, page: 1 }, { all: 1 }));
+    const day = (x) => (x ? dt(x) : '');
+    let cols; let rows;
+    if (c.tab === 'usage') {
+      cols = ['ใช้เมื่อ', 'เลขสมาชิก', 'ชื่อ', 'เบอร์โทร', 'รหัสคูปอง', 'สาขา', 'บิล', 'ยอดบิล', 'ส่วนลด/ใช้แทนเงิน', 'ทำรายการโดย'];
+      rows = res.rows.map((r) => [day(r.used_at), r.member_id || '', r.member_name || '', r.phone || '', r.code, r.branch_name || r.used_branch_id || '', r.bill || '', r.bill_total ?? '', r.amount ?? '', r.used_by || '']);
+    } else if (c.tab === 'log') {
+      cols = ['เวลา', 'เหตุการณ์', 'เลขสมาชิก', 'ชื่อ', 'รหัสคูปอง', 'ได้จาก', 'สาขา', 'บิล', 'ส่วนลด/ใช้แทนเงิน'];
+      rows = res.rows.map((r) => [day(r.at), CD_EV[r.ev][0], r.member_id || '', r.member_name || '', r.code, cdSource(r).filter(Boolean).join(' · '), r.ev === 'use' ? r.branch_name || '' : '', r.ev === 'use' ? r.bill || '' : '', r.ev === 'use' ? r.amount ?? '' : '']);
+    } else {
+      cols = ['เลขสมาชิก', 'ชื่อ', 'เบอร์โทร', 'รหัสคูปอง', 'ได้จาก', 'ได้รับเมื่อ', 'หมดอายุ', 'สถานะ', 'ใช้เมื่อ', 'สาขาที่ใช้', 'บิล', 'ส่วนลด/ใช้แทนเงิน'];
+      rows = res.rows.map((r) => [r.member_id || '', r.member_name || '', r.phone || '', r.code, cdSource(r).filter(Boolean).join(' · '), day(r.issued_at), day(r.expires_at), CD_ST[r.status][0], day(r.used_at), r.branch_name || '', r.bill || '', r.amount ?? '']);
+    }
+    const cell = (v) => { const x = String(v == null ? '' : v); return /[",\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
+    const csv = '\ufeff' + [cols, ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = 'coupon-' + t.id + '-' + c.tab + '-' + new Date().toISOString().slice(0, 10) + '.csv'; document.body.appendChild(a); a.click(); a.remove();
+    toast('ดาวน์โหลด ' + fmt(res.rows.length) + ' รายการ' + (res.total > res.rows.length ? ' (สูงสุด 20,000 รายการ)' : ''));
   }
   // ของขวัญ: พนักงานมอบรายคน หรือส่งอัตโนมัติตามรอบ
   function giftSection(x) {
@@ -1016,8 +1142,8 @@
     },
     reload: () => location.reload(),
     logout: () => logout(),
-    page: async (v) => { S.page = v; S.edit = null; S.err = ''; S.member = null; await load(); window.scrollTo(0, 0); },
-    brand: async (v) => { S.brand = v; store.set('crm-admin-brand', v); S.member = null; applyTheme(); await load(); },
+    page: async (v) => { S.page = v; S.cd = null; S.edit = null; S.err = ''; S.member = null; await load(); window.scrollTo(0, 0); },
+    brand: async (v) => { S.brand = v; store.set('crm-admin-brand', v); S.member = null; S.cd = null; applyTheme(); await load(); },
     dpPeriod: async (v) => {
       if (!/^(today|yesterday|week|month|lastmonth|all|\d{4}-\d{2}-\d{2})$/.test(v)) return;
       S.dp = v; store.set('crm-admin-dash', v); await load();
@@ -1157,6 +1283,14 @@
     },
     tagFilter: async (v) => { S.mf = { q: '', tier: '', branch: '', tag: String(v), page: 1 }; S.edit = null; await load(); },
     exportMembers: () => exportMembers(),
+    cdOpen: async (v) => { S.cd = cdNew(Number(v)); await loadCd(); render(); window.scrollTo(0, 0); },
+    cdBack: async () => { S.cd = null; S.data.cdSum = null; await load(); window.scrollTo(0, 0); },
+    cdTab: async (v) => { S.cd = { ...cdNew(S.cd.id), tab: v }; await loadCd(); render(); },
+    cdSt: async (v) => { S.cd.st = v; S.cd.page = 1; await loadCd(); render(); },
+    cdPage: async (v) => { S.cd.page = Math.max(1, parseInt(v, 10) || 1); await loadCd(); render(); },
+    cdExport: () => cdExport(),
+    cdEdit: () => A.editCoupon(String(S.cd.id)),
+    cdMember: async (v) => { S.page = 'members'; S.cd = null; S.mf = { q: v, tier: '', branch: '', tag: '', page: 1 }; S.member = null; await load(); await openMember(v); render(); window.scrollTo(0, 0); },
     unmember: () => { S.member = null; render(); },
     decide: async (v) => {
       const [id, d] = v.split(':');
@@ -1241,6 +1375,7 @@
       S.edit = null; toast('ตั้งรหัสผ่านแล้ว'); await load();
     },
     search: async (o) => { S.q = o.q; S.member = null; await load(); },
+    cdsearch: async (o) => { Object.assign(S.cd, { q: o.q || '', src: o.src || '', branch: o.branch || '', period: o.period || 'all', page: 1 }); await loadCd(); render(); },
     msearch: async (o) => { S.mf = { q: o.q, tier: o.tier, branch: o.branch, tag: o.tag, page: 1 }; await load(); },
     mnote: async (o) => { await api('PUT', '/api/admin/members/' + encodeURIComponent(S.member.member.id) + '/note', { brand: S.brand, note: o.note }); toast('บันทึกหมายเหตุแล้ว'); await load(); },
     mtag: async (o) => {
@@ -1300,6 +1435,8 @@
     if (e.target.dataset && e.target.dataset.vf && S.edit && S.edit.kind === 'vouchers') { S.edit[e.target.dataset.vf] = e.target.value; render(); return; }
     const ms = e.target.closest && e.target.closest('form[data-f="msearch"]');
     if (ms && e.target.tagName === 'SELECT') ms.requestSubmit();
+    const cs = e.target.closest && e.target.closest('form[data-f="cdsearch"]');
+    if (cs && e.target.tagName === 'SELECT') cs.requestSubmit();
     const tf = e.target.closest && e.target.closest('form[data-f="tag"]'); if (tf) syncTagForm(tf);
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches && e.target.matches('tr[data-a="member"]')) e.target.click(); });
