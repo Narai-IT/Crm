@@ -688,7 +688,7 @@ export async function recordSale(db, s) {
     }
     for (const x of billCheck(okList, { subtotal, cart })) {
       if (x.err) { if (!lenient) throw x.err.status === 409 ? conflict(x.err.code, x.err.msg) : bad(x.err.code, x.err.msg); problems.push(x.c.code + ': ' + x.err.msg); continue; }
-      discount += x.discount; used.push(x.c);
+      discount += x.discount; used.push({ ...x.c, gave: x.discount });
     }
     if (cs.length < ids.length) problems.push('ไม่พบคูปองบางใบ');
   }
@@ -712,7 +712,8 @@ export async function recordSale(db, s) {
     [s.posBillId, s.branchId, br.brand_id, member?.id || null, s.channel || 'pos', subtotal, discount, total, points, rule?.id || null, s.staffId || null, JSON.stringify(items)]);
   if (!txn) return { duplicate: true, txn: await db.one('SELECT * FROM sales_transactions WHERE branch_id = $1 AND pos_bill_id = $2', [s.branchId, s.posBillId]) };
 
-  for (const c of used) await db.q("UPDATE member_coupons SET status = 'used', used_at = now(), used_txn_id = $2, used_branch_id = $3, used_by = $4, reserved_ref = NULL, reserved_until = NULL WHERE id = $1", [c.id, txn.id, s.branchId, s.staffId || null]);
+  // จดส่วนลดที่คูปองแต่ละใบให้ไป (ใช้ในหน้าประวัติการใช้คูปอง)
+  for (const c of used) await db.q("UPDATE member_coupons SET status = 'used', used_at = now(), used_txn_id = $2, used_branch_id = $3, used_by = $4, used_amount = $5, reserved_ref = NULL, reserved_until = NULL WHERE id = $1", [c.id, txn.id, s.branchId, s.staffId || null, c.gave]);
   const vouchers = await useVouchers(db, { txn, brandId: br.brand_id, branchId: s.branchId, staffId: s.staffId, terminalId: s.terminalId, list: s.vouchers, ref: s.voucherRef });
   await db.q('UPDATE branches SET pos_last_seen = now() WHERE id = $1', [s.branchId]);
 
