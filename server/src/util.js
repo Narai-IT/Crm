@@ -30,9 +30,10 @@ export function checkPassword(pw, stored) {
   return crypto.timingSafeEqual(got, Buffer.from(hash, 'hex'));
 }
 
-// token หลังบ้าน: payload.sig (HMAC) อายุ 12 ชม.
+// token หลังบ้าน: payload.sig (HMAC) อายุ 12 ชม. · ttlSec = null = ไม่หมดอายุ (ใช้เฉพาะ token LOGA ที่ยกเลิกได้จากบัญชี)
 export function signToken(payload, ttlSec = 12 * 3600) {
-  const body = Buffer.from(JSON.stringify({ ...payload, exp: Math.floor(Date.now() / 1000) + ttlSec })).toString('base64url');
+  const exp = ttlSec === null ? undefined : Math.floor(Date.now() / 1000) + ttlSec;
+  const body = Buffer.from(JSON.stringify({ ...payload, exp })).toString('base64url');
   return body + '.' + hmac(body);
 }
 export function verifyToken(tok) {
@@ -41,7 +42,7 @@ export function verifyToken(tok) {
   const want = hmac(body);
   if (want.length !== sig.length || !crypto.timingSafeEqual(Buffer.from(want), Buffer.from(sig))) return null;
   const p = JSON.parse(Buffer.from(body, 'base64url').toString());
-  return p.exp > Date.now() / 1000 ? p : null;
+  return p.exp === undefined || p.exp > Date.now() / 1000 ? p : null;
 }
 
 // QR สมาชิก: เปลี่ยนทุก 60 วินาที รับช่วงเวลาก่อนหน้า 1 ช่วง (ลูกค้าเปิดค้างตอนเวลาเปลี่ยน)

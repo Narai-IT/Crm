@@ -30,7 +30,6 @@ const ENDPOINTS = ['main/login', 'main/get_customer_info', 'main/set_customer_pr
 export const isLogaPath = (path) => /^\/api\/?$|^\/api\/loga(\/|$)|^\/api\/(main|points|activities)\//.test(path);
 export const LEVELS = { SILVER: 1, GOLD: 2, PLATINUM: 3, DIAMOND: 4 };
 const LEVEL_TEXT = { SILVER: 'Silver', GOLD: 'Gold', PLATINUM: 'Platinum', DIAMOND: 'Diamond' };
-const TOKEN_TTL = 30 * 86400;
 const md5 = (s) => crypto.createHash('md5').update(String(s)).digest('hex');
 // LOGA ส่งรหัสผ่านเป็น MD5 · ถ้าเครื่องส่งรหัสผ่านตรง ๆ มา (ไม่ใช่ hex 32 ตัว) แปลงเป็น MD5 ให้
 const normPass = (p) => (/^[0-9a-f]{32}$/i.test(p) ? p.toLowerCase() : md5(p));
@@ -249,7 +248,7 @@ export default function (r) {
     if (!a.branch_active) throw forbidden('สาขานี้ปิดใช้งาน');
     fails.delete(user);
     await q('UPDATE loga_accounts SET last_login_at = now() WHERE id = $1', [a.id]);
-    return { token: signToken({ lg: a.id, ud: uuid || undefined, pv: passVer(a.pass_hash) }, TOKEN_TTL), expires_in: TOKEN_TTL,
+    return { token: signToken({ lg: a.id, ud: uuid || undefined, pv: passVer(a.pass_hash) }, null),
       mid: a.brand_id, name: a.name, position: POSITION[a.position] || 'S', store_id: a.branch_id, store_name: a.branch_name };
   }, (b, out) => (out.code === LOGA_OK ? 'เข้าสู่ระบบ ' + out.data.store_id : out.msg));
 
