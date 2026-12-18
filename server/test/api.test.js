@@ -1566,3 +1566,16 @@ t('เมนูหลายราคา: POS ซิงก์ราคา (ปก
   const ok = await call('POST', '/api/pos/transactions', { posBillId: 'PR-2', memberId: mem, items: [{ name: 'ข้าวมันไก่สิงคโปร์', price: 80, qty: 1, priceName: 'พิเศษ' }, { name: 'ข้าวมันไก่สิงคโปร์', price: 60, qty: 1, priceName: 'ปกติ' }], couponIds: [c2] }, posHL01);
   assert.equal(ok.status, 200, JSON.stringify(ok.data)); assert.equal(ok.data.discount, 60);
 });
+
+t('หลังบ้าน: QR บัตรสมาชิก → POS สแกนได้ · บันทึกประวัติตอนเปิด · ไม่มีสมาชิก/ไม่ล็อกอินได้ error', async () => {
+  const me = await call('GET', '/api/liff/me', undefined, asUser);
+  const mid = me.data.member.id;
+  const r = await call('GET', '/api/admin/members/' + mid + '/qr?open=1', undefined, { 'x-dev-staff': 'S002' });
+  assert.equal(r.status, 200, JSON.stringify(r.data)); assert.match(r.data.token, /^QR\./); assert.ok(r.data.expiresIn > 0 && r.data.expiresIn <= 60);
+  const who = await call('POST', '/api/pos/members/resolve', { qrToken: r.data.token }, posHL01);
+  assert.equal(who.status, 200); assert.equal(who.data.member.id, mid);
+  const { one: dbOne } = await import('../src/db.js');
+  assert.ok(await dbOne("SELECT 1 FROM audit_logs WHERE action = 'view_member_qr' AND entity_id = $1 AND actor_id = 'S002'", [mid]));
+  assert.equal((await call('GET', '/api/admin/members/MB-9999999/qr', undefined, { 'x-dev-staff': 'S002' })).status, 404);
+  assert.equal((await call('GET', '/api/admin/members/' + mid + '/qr')).status, 401);
+});
