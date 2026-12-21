@@ -67,6 +67,8 @@ async function setScopes(db, id, f) {
 const KIND_NAMES = { general: 'ทั่วไป', code: 'กรอกโค้ด', birthday: 'วันเกิด', welcome: 'ต้อนรับ', gift: 'ของขวัญ', voucher: 'Voucher' };
 const DAY_SHORT = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
 const dayStart = (d) => (d ? endOfDay(d, '00:00:00') : null);
+// รหัสโปรโมชันใน POS ที่ผูกกับคูปอง (ตัวอักษร/ตัวเลข ไม่เกิน 30 ตัว) · ว่าง = null
+const posCodeOf = (b) => { const v = String(b.posCode ?? '').trim().slice(0, 30); if (v && !/^[\w.-]+$/.test(v)) throw bad('pos_code_invalid', 'รหัสโปรโมชันใน POS ใช้ได้เฉพาะ a-z 0-9 . _ -'); return v || null; };
 function templateFields(b) {
   const kind = KIND_NAMES[b.kind] ? b.kind : null;
   if (!kind) throw bad('kind_invalid', 'เลือกประเภทคูปอง');
@@ -811,6 +813,7 @@ export default function (r) {
           f.issueFrom, f.issueTo, f.tier, f.followersOnly, f.useDays, f.maxIssue, f.active, s.id, await checkBranches(b.brand, f.branchIds)]);
       await saveCode(db, t, f, null);
       await saveAudience(db, t.id, f);
+      await db.q('UPDATE coupon_templates SET pos_code = $2 WHERE id = $1', [t.id, posCodeOf(b)]);
       await core.audit(db, actor(s), 'create_coupon', { type: 'coupon', id: String(t.id) }, b.brand + ' · ' + KIND_NAMES[f.kind] + ' · ' + f.title);
       return db.one(TPL_SQL + ' WHERE t.id = $1', [t.id]);
     });
@@ -838,6 +841,7 @@ export default function (r) {
             f.issueFrom, f.issueTo, f.tier, f.followersOnly, f.useDays, f.maxIssue, f.active, await checkBranches(old.brand_id, f.branchIds)]);
         await saveCode(db, t, f, old.code);
         await saveAudience(db, t.id, f);
+        if ('posCode' in b) await db.q('UPDATE coupon_templates SET pos_code = $2 WHERE id = $1', [t.id, posCodeOf(b)]);
         t = await db.one('SELECT * FROM coupon_templates WHERE id = $1', [t.id]);
       }
       // โค้ดหมดเขตตามช่วงแจกของคูปอง
