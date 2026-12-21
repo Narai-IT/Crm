@@ -3,7 +3,7 @@ import { q, one, tx } from '../db.js';
 import { bad, notFound, conflict, HttpError } from '../http.js';
 import { staffUser, loadStaff, requirePage, requireBrand, scopeBrands, ROLE_PAGES, ROLE_NAMES, ROLE_SCOPE, ensureDefaultAdmin } from '../auth.js';
 import crypto from 'node:crypto';
-import { checkPassword, hashPassword, signToken, maskPhone, sha256, qrToken } from '../util.js';
+import { checkPassword, hashPassword, signToken, maskPhone, sha256, qrToken, couponQrLoga } from '../util.js';
 import * as core from '../services/core.js';
 import { queueMessage } from '../services/line.js';
 import * as rm from '../services/richmenu.js';
@@ -544,6 +544,20 @@ export default function (r) {
     if (m.status !== 'active') throw bad('member_inactive', 'สมาชิกนี้ถูกปิดใช้งาน');
     if (url.searchParams.get('open') === '1') await core.audit({ q }, actor(s), 'view_member_qr', { type: 'member', id: m.id }, m.full_name);
     return { memberId: m.id, ...qrToken(m.id) };
+  });
+
+  // QR คูปองของสมาชิกแบบ LOGA (cp:…) ให้ทดสอบสแกนที่ POS โดยไม่ต้องเปิดจาก LINE · เปลี่ยนทุก 30 วิ ใช้ได้ครั้งเดียว · บันทึกประวัติตอนเปิด
+  r.get('/api/admin/members/:id/coupons/:cid/qr', async (req, _b, url, p) => {
+    const s = await staffUser(req); requirePage(s, 'members');
+    const brandId = url.searchParams.get('brand'); requireBrand(s, brandId);
+    const c = await one(`SELECT c.id, c.member_id, c.template_id, c.code, c.brand_id, c.status, c.expires_at, t.title, t.kind
+      FROM member_coupons c JOIN coupon_templates t ON t.id = c.template_id WHERE c.id = $1 AND c.member_id = $2`, [parseInt(p.cid, 10) || 0, p.id]);
+    if (!c) throw notFound('ไม่พบคูปอง');
+    if (c.brand_id && c.brand_id !== brandId) throw new HttpError(403, 'forbidden', 'คูปองนี้เป็นของแบรนด์อื่น');
+    if (c.status !== 'ready' || c.expires_at < new Date()) throw bad('coupon_unavailable', 'คูปองนี้ใช้ไม่ได้แล้ว');
+    const b = await one('SELECT loga_card_id FROM brands WHERE id = $1', [brandId]);
+    if (url.searchParams.get('open') === '1') await core.audit({ q }, actor(s), 'view_coupon_qr', { type: 'member', id: c.member_id }, c.title + ' · ' + c.code);
+    return { couponId: c.id, title: c.title, code: c.code, ...couponQrLoga(c, b && b.loga_card_id) };
   });
 
   r.get('/api/admin/point-adjustments', async (req) => {

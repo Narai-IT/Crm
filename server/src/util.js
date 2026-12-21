@@ -73,8 +73,17 @@ export function couponQrToken(couponId, at = Date.now()) {
   const nonce = crypto.randomBytes(6).toString('base64url'); const exp = Math.floor(at / 1000) + COUPON_QR_TTL;
   return { token: 'CQ.' + couponId + '.' + nonce + '.' + exp.toString(36) + '.' + hmac('cq:' + couponId + ':' + nonce + ':' + exp).slice(0, 12), expiresIn: 30 };
 }
+// QR คูปองแบบ LOGA: cp:<uid>:<nonce>.<หมดเวลา>.<ลายเซ็น>:<เลขบัตร>:<รหัสคูปอง>:<รหัสแม่แบบ> (ลายเซ็นเดียวกับ CQ. · ใช้ได้ครั้งเดียว)
+export function couponQrLoga(c, cardId, at = Date.now()) {
+  const t = couponQrToken(c.id, at).token.split('.');                    // CQ . id . nonce . exp . sig
+  const uid = String(parseInt(String(c.member_id || '').replace(/\D/g, ''), 10) || 0);
+  return { token: 'cp:' + uid + ':' + t[2] + '.' + t[3] + '.' + t[4] + ':' + (cardId || '0') + ':' + c.id + ':' + (c.template_id || 0), expiresIn: 30 };
+}
+export const isCouponQr = (v) => /^(CQ\.|cp:)/.test(String(v || '').trim());
 export function readCouponQr(token, at = Date.now()) {
-  const m = /^CQ\.(\d+)\.([\w-]{8})\.([0-9a-z]+)\.([\w-]{12})$/.exec(String(token || ''));
+  const t = String(token || '').trim();
+  const lg = /^cp:\d+:([\w-]{8})\.([0-9a-z]+)\.([\w-]{12}):\d*:(\d+):\d*$/.exec(t);
+  const m = lg ? [t, lg[4], lg[1], lg[2], lg[3]] : /^CQ\.(\d+)\.([\w-]{8})\.([0-9a-z]+)\.([\w-]{12})$/.exec(t);
   if (!m) return null;
   const exp = parseInt(m[3], 36);
   if (hmac('cq:' + m[1] + ':' + m[2] + ':' + exp).slice(0, 12) !== m[4]) return null;
