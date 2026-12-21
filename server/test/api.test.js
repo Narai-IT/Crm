@@ -1615,3 +1615,27 @@ t('หลังบ้าน: QR บัตรสมาชิก → POS สแก
   assert.equal((await call('GET', '/api/admin/members/MB-9999999/qr', undefined, { 'x-dev-staff': 'S002' })).status, 404);
   assert.equal((await call('GET', '/api/admin/members/' + mid + '/qr')).status, 401);
 });
+
+t('หลังบ้าน: QR คูปองแบบ LOGA (cp:…) → จำเลขบัตรจาก POS · check_ref_code อ่านได้ · POS สแกนได้ครั้งเดียว', async () => {
+  const adm = { 'x-dev-staff': 'S002' }; const L = globalThis.__loga; const mid = 'MB-0012845';
+  const tpl = await mods.db.one("SELECT id FROM coupon_templates WHERE (brand_id = 'humlai' OR brand_id IS NULL) AND kind <> 'voucher' AND is_active ORDER BY id LIMIT 1");
+  const give = await call('POST', '/api/admin/members/' + mid + '/coupons', { templateId: tpl.id }, adm);
+  assert.equal(give.status, 200, JSON.stringify(give.data));
+  // POS แบบ LOGA ส่ง card_id 6285 มา → จำไว้ที่แบรนด์
+  assert.equal((await form('main/get_customer_info', { cuid: '12845', card_id: '6285', ...L })).code, 200);
+  const r = await call('GET', '/api/admin/members/' + mid + '/coupons/' + give.data.couponId + '/qr?brand=humlai&open=1', undefined, adm);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const parts = r.data.token.split(':');
+  assert.equal(parts.length, 6); assert.equal(parts[0], 'cp'); assert.equal(parts[1], '12845'); assert.equal(parts[3], '6285'); assert.equal(parts[4], give.data.couponId); assert.equal(parts[5], String(tpl.id));
+  assert.ok(await mods.db.one("SELECT 1 FROM audit_logs WHERE action = 'view_coupon_qr' AND entity_id = $1", [mid]));
+  // API แบบ LOGA ตรวจรหัสจาก QR ทั้งข้อความได้ · ลายเซ็นผิดใช้ไม่ได้
+  const chk = await form('activities/check_ref_code', { ref_code: r.data.token, ...L });
+  assert.equal(chk.valid, 1, JSON.stringify(chk)); assert.equal(chk.type, 'coupon'); assert.equal(chk.ref_code, give.data.code);
+  assert.equal((await form('activities/check_ref_code', { ref_code: r.data.token.replace(/:(\d+):(\d+)$/, ':999999:$2'), ...L })).valid, 0);
+  // POS ของ CRM สแกนได้ครั้งเดียว
+  const s1 = await call('POST', '/api/pos/members/resolve', { qrToken: r.data.token }, posHL01);
+  assert.equal(s1.status, 200, JSON.stringify(s1.data)); assert.equal(s1.data.member.id, mid); assert.equal(s1.data.scannedCoupon.id, give.data.couponId);
+  assert.equal((await call('POST', '/api/pos/members/resolve', { qrToken: r.data.token }, posHL01)).status, 409);
+  // แบรนด์อื่น / คูปองของคนอื่น ไม่ได้
+  assert.equal((await call('GET', '/api/admin/members/MB-0000001/coupons/' + give.data.couponId + '/qr?brand=humlai', undefined, adm)).status, 404);
+});

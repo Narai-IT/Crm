@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import { q, one, tx } from '../db.js';
 import { HttpError, bad, notFound, forbidden, conflict } from '../http.js';
 import { posTerminal, terminalByKey } from '../auth.js';
-import { hashPassword, checkPassword, signToken, verifyToken, readQrToken, isMemberQr, readCouponQr, maskPhone, calcPoints, sha256 } from '../util.js';
+import { hashPassword, checkPassword, signToken, verifyToken, readQrToken, isMemberQr, readCouponQr, isCouponQr, maskPhone, calcPoints, sha256 } from '../util.js';
 import * as core from '../services/core.js';
 
 // ---------- รูปแบบคำตอบตาม LOGA จริง: {"code":200,"msg":"ok","data":{...}} (blog.loga.app/loga-api-integration-guidelines) ----------
@@ -93,6 +93,8 @@ const by = (w) => ({ type: 'pos', id: w.actor, name: w.name });
 async function checkCard(p, w) {
   const c = str(p.card_id, 50);
   if (!c) return;
+  // เลขบัตร LOGA เดิมของร้าน (เช่น 6285) → จำไว้ที่แบรนด์ ใช้ใส่ใน QR คูปองแบบ LOGA ที่ออกจากหลังบ้าน
+  if (/^\d{1,12}$/.test(c)) { await q('UPDATE brands SET loga_card_id = $2 WHERE id = $1 AND loga_card_id IS DISTINCT FROM $2', [w.brandId, c]); return; }
   const b = await one('SELECT id FROM brands WHERE lower(id) = lower($1) OR upper(code_prefix) = upper($1)', [c]);
   if (b && b.id !== w.brandId) throw bad('card_mismatch', 'card_id ' + c + ' เป็นของแบรนด์อื่น ไม่ใช่ร้านที่เข้าสู่ระบบ');
 }
@@ -466,7 +468,7 @@ export default function (r) {
     if (!raw) throw bad('ref_code_required', 'ใส่ ref_code');
     const member = str(p.cuid, 200) || str(p.pcard_id, 200) ? (await findMember(p)).id : null;
     let c = null;
-    if (raw.startsWith('CQ.')) {
+    if (isCouponQr(raw)) {
       const cq = readCouponQr(raw);
       if (!cq) return { ref_code: raw, valid: 0, type: 'coupon_qr', status: 'invalid', reason: 'QR คูปองไม่ถูกต้อง' };
       c = await one('SELECT c.*, t.title, t.kind FROM member_coupons c JOIN coupon_templates t ON t.id = c.template_id WHERE c.id = $1', [cq.couponId]);

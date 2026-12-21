@@ -2,7 +2,7 @@
 import { q, one, tx } from '../db.js';
 import { bad, notFound, HttpError } from '../http.js';
 import { posTerminal } from '../auth.js';
-import { readQrToken, isMemberQr, readCouponQr, maskPhone, signToken, verifyToken } from '../util.js';
+import { readQrToken, isMemberQr, readCouponQr, isCouponQr, maskPhone, signToken, verifyToken } from '../util.js';
 import * as core from '../services/core.js';
 import { COUPON_SQL, couponView } from './liff.js';
 
@@ -13,7 +13,7 @@ export default function (r) {
     const br = await one('SELECT id, name, brand_id, is_active, earn_enabled FROM branches WHERE id = $1', [t.branchId]);
     return { terminalId: t.terminalId, kind: t.kind, branchId: br.id, branchName: br.name, brandId: br.brand_id, active: br.is_active, earnEnabled: br.earn_enabled };
   });
-  // ระบุสมาชิกจาก QR บัตรสมาชิก (หมุนทุก 60 วิ) / QR คูปอง (CQ. เปลี่ยนทุก 30 วิ ใช้ได้ครั้งเดียว) / เลขสมาชิก / เบอร์โทร
+  // ระบุสมาชิกจาก QR บัตรสมาชิก (หมุนทุก 60 วิ) / QR คูปอง (CQ. หรือแบบ LOGA cp: เปลี่ยนทุก 30 วิ ใช้ได้ครั้งเดียว) / เลขสมาชิก / เบอร์โทร
   // สแกนคูปอง = ได้ทั้งสมาชิก (สะสมแต้ม) และคูปองที่จะใช้กับบิลนี้ (scannedCoupon + scanProof ใช้จองคูปองที่หน้าพนักงาน)
   // QR คูปองแบบเก่า (CP.HL-7JCQ / รหัสคูปอง) ไม่รับแล้ว เพราะแคปหน้าจอไปใช้ได้
   r.post('/api/pos/members/resolve', async (req, body) => {
@@ -21,7 +21,7 @@ export default function (r) {
     let m = null; let scanned = null;
     const qv = String(body.qrToken || body.query || '').trim();
     if (/^(CP\.)?[A-Z0-9]{2}-[A-Z0-9]{4,8}$/i.test(qv)) throw bad('coupon_qr_old', 'QR คูปองแบบเก่าใช้ไม่ได้แล้ว ให้ลูกค้ากด "ใช้คูปอง" ในบัตรสมาชิก LINE แล้วสแกน QR ใหม่');
-    if (qv.startsWith('CQ.')) {
+    if (isCouponQr(qv)) {
       const cq = readCouponQr(qv);
       if (!cq) throw bad('qr_invalid', 'QR คูปองไม่ถูกต้อง');
       if (cq.expired) throw new HttpError(410, 'qr_expired', 'QR คูปองหมดอายุ ให้ลูกค้ากด "ใช้คูปอง" ในบัตรสมาชิกใหม่');
