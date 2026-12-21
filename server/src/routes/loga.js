@@ -135,28 +135,52 @@ async function pointInfo(memberId, brandId, limit = 20) {
   return { wallet: w, point: { now: String(w.balance), expiring: exp.pts, expiring_date: next }, history };
 }
 
+// คำตอบ get_customer_info แบบเดียวกับ LOGA จริง (ตัวอย่างจากบัตร 6285): data.card · data.user · data.point · data.card_type
+// · data.user_info (ชื่อ เบอร์ เพศ วันเกิด) · data.credits [] · data.available_coupon(_type) · data.level · data.tags
+// ตัวเลขจากฐานข้อมูลเป็นข้อความ ("637") ยอดสะสมใน card เป็นตัวเลข · uid/member_id/level_fixed/history ชั้นนอก = ของ CRM เพิ่มเติม
+const COUPON_TYPE = { G: 'General', B: 'Birthday', W: 'Welcome', T: 'Gift', P: 'Pass', R: 'Reward' };
+const couponType = (src) => ({ welcome: 'W', birthday: 'B', redeem: 'R', gift: 'T', manual: 'T' }[src] || 'G');
+const truthyQ = (v) => /^(1|true|yes)$/i.test(String(v ?? '').trim());
 async function customerOut(m, w, limit, p = {}) {
   const { wallet, point, history } = await pointInfo(m.id, w.brandId, limit);
-  const ident = await one('SELECT display_name, picture_url FROM member_line_identities WHERE member_id = $1 ORDER BY linked_at DESC LIMIT 1', [m.id]);
-  const t = await one(`SELECT ${TS('created_at')} AS created, ${TS('updated_at')} AS updated,
-    to_char(birth_date, 'DD') AS bd, to_char(birth_date, 'MM') AS bm, to_char(birth_date, 'YYYY') AS by FROM members WHERE id = $1`, [m.id]);
-  const [fname, ...rest] = String(m.full_name || '').trim().split(/\s+/);
   const tier = wallet.tier.name;
   const uid = logaUid(m.id);
   const level = String(LEVELS[tier]);
+  const [fname, ...rest] = String(m.full_name || '').trim().split(/\s+/);
+  const bd = m.birth_date ? await one("SELECT to_char($1::date, 'FMMM') AS mo, to_char($1::date, 'FMDD') AS d, to_char($1::date, 'YYYY') AS y", [m.birth_date]) : null;
+  const stats = await one(`SELECT COALESCE(sum(total), 0)::float AS spend, count(*)::int AS visit FROM sales_transactions
+    WHERE member_id = $1 AND brand_id = $2 AND status <> 'void'`, [m.id, w.brandId]);
+  const earned = await one("SELECT COALESCE(sum(points), 0)::int AS n FROM point_ledger WHERE member_id = $1 AND brand_id = $2 AND entry_type = 'earn'", [m.id, w.brandId]);
+  const cps = await q(`SELECT c.source FROM member_coupons c JOIN coupon_templates t ON t.id = c.template_id
+    WHERE c.member_id = $1 AND c.status = 'ready' AND c.expires_at > now() AND (c.brand_id = $2 OR c.brand_id IS NULL) AND t.kind <> 'voucher'`, [m.id, w.brandId]);
+  const types = Object.fromEntries(Object.entries(COUPON_TYPE).map(([k, type]) => [k, { type, count: cps.filter((c) => couponType(c.source) === k).length }]));
+  const tags = await q('SELECT t.id, t.name FROM member_tags mt JOIN tags t ON t.id = mt.tag_id WHERE mt.member_id = $1 AND t.brand_id = $2 ORDER BY t.id', [m.id, w.brandId]);
+  const digits = String(m.phone || '').replace(/\D/g, '');
+  const telLocal = digits ? '***' + digits.slice(-4) : '';                 // เบอร์ปิดบางหลัก (ไม่ส่งเบอร์เต็มออกไป)
+  const active = m.status === 'active';
   return {
-    // data.card = ข้อมูลบัตรสมาชิกแบบ LOGA (data.card.uid คือรหัสสมาชิกที่ POS ใช้ส่งกลับมาใน cuid)
-    // card_id = เลขบัตรที่ POS ส่งมา (ตั้งไว้ตอนใช้ LOGA เช่น 6285) เพื่อให้ POS เทียบแล้วตรง · ไม่ส่งมา = เลขประจำแบรนด์
-    card: { ss_id: uid, card_id: /^\d{1,12}$/.test(str(p.card_id, 20)) ? str(p.card_id, 20) : logaMid(w.brandId), uid, pcard_id: null, pcard_no: null,
-      created: unix(m.created_at), create_by: uid, updated: unix(m.updated_at || m.created_at), expired: NO_EXPIRE, status: m.status === 'active' ? 'A' : 'D',
-      mid: logaMid(w.brandId), level, level_text: LEVEL_TEXT[tier], card_type: 'digital' },
-    uid, member_id: m.id, name: (ident && ident.display_name) || m.full_name, fname: fname || '', lname: rest.join(' '),
-    tel: maskPhone(m.phone), mail: m.email || '', address: m.address || '', gender: m.gender || '',
-    birthday: { day: t.bd || '', month: t.bm || '', year: t.by || '' },
-    social: { line: ident ? { name: ident.display_name || '', picture: ident.picture_url || '' } : null },
-    level, level_text: LEVEL_TEXT[tier], level_fixed: wallet.tierFloor ? String(LEVELS[wallet.tierFloor]) : '0',
-    credits: 0, created: t.created, updated: t.updated,
-    point, history
+    // data.card.uid = รหัสสมาชิกที่ POS ส่งกลับมาใน cuid · card_id = เลขบัตรที่ POS ส่งมา (เช่น 6285) · ไม่ส่งมา = เลขประจำแบรนด์
+    card: { ss_id: uid, card_id: /^\d{1,12}$/.test(str(p.card_id, 20)) ? str(p.card_id, 20) : logaMid(w.brandId), uid,
+      created: unix(m.created_at), create_by: '0', updated: unix(m.updated_at || m.created_at), expired: NO_EXPIRE, status: active ? 'A' : 'D',
+      level_id: level, mid: logaMid(w.brandId), pcard_no: null, branch_name: '', currency: 'THB',
+      accum_spending: Math.round(stats.spend * 100) / 100, accum_points: earned.n, visit: stats.visit,
+      avg_spend: stats.visit ? Math.round((stats.spend / stats.visit) * 100) / 100 : 0, status_text: active ? 'Active' : 'Inactive', level },
+    user: { uid, username: 'U' + uid },
+    point: { now: point.now, expiring: point.expiring, expiring_date: point.expiring_date, history: truthyQ(p.point_history) ? history : [] },
+    card_type: 'online',
+    user_info: { uid, name: 'U' + uid, mail: m.email || '', fname: fname || '', lname: rest.join(' '), profile_address: '', address: m.address || '',
+      subdistrict: null, district: null, province: null, postal_code: null, addr_postal: null, country_code: null, addr_ct: null, addr_subdist: null,
+      birthday: { month: bd ? bd.mo : '', day: bd ? bd.d : '', year: bd ? bd.y : '' },
+      gender: m.gender === 'male' || m.gender === 'female' ? m.gender : '', social: null,
+      tel_ctcode: digits ? '+66' : '', tel_local: telLocal, gender_abb: m.gender === 'male' ? 'M' : m.gender === 'female' ? 'F' : '',
+      tel: digits ? '+66' + telLocal : '', level_id: level, level: LEVEL_TEXT[tier] },
+    credits: [],
+    available_coupon: cps.length,
+    available_coupon_type: types,
+    level, level_text: LEVEL_TEXT[tier], remark: '', special_profile: [],
+    tags: tags.map((t) => ({ tag_id: String(t.id), name: t.name, label_th: t.name, label_en: t.name })),
+    // ของ CRM เพิ่มเติม (LOGA ไม่มี · POS ไม่ต้องใช้)
+    uid, member_id: m.id, level_fixed: wallet.tierFloor ? String(LEVELS[wallet.tierFloor]) : '0', history
   };
 }
 

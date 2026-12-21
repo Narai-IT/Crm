@@ -1276,7 +1276,15 @@ t('LOGA: get_customer_info ด้วยเบอร์/เลขสมาชิ�
   const a = await form('main/get_customer_info', { cuid: '0812345678', card_id: 'humlai', ...L });
   assert.equal(a.code, 200, JSON.stringify(a));
   assert.equal(a.member_id, 'MB-0012845'); assert.equal(a.uid, '12845');
-  for (const k of ['uid', 'name', 'fname', 'lname', 'tel', 'mail', 'address', 'gender', 'birthday', 'social', 'level', 'level_text', 'credits', 'point', 'history', 'card']) assert.ok(k in a, k);
+  // โครงสร้างเดียวกับคำตอบจริงของ LOGA (บัตร 6285): ข้อมูลลูกค้าอยู่ใน user_info · credits เป็น array · คูปองแยกประเภท
+  for (const k of ['card', 'user', 'point', 'card_type', 'user_info', 'credits', 'available_coupon', 'available_coupon_type', 'level', 'level_text', 'remark', 'special_profile', 'tags']) assert.ok(k in a, k);
+  for (const k of ['uid', 'name', 'mail', 'fname', 'lname', 'address', 'birthday', 'gender', 'social', 'tel_ctcode', 'tel_local', 'gender_abb', 'tel', 'level_id', 'level']) assert.ok(k in a.user_info, 'user_info.' + k);
+  assert.equal(a.card_type, 'online'); assert.deepEqual(a.credits, []); assert.equal(a.user.uid, '12845'); assert.equal(a.user_info.uid, '12845');
+  assert.equal(typeof a.card.accum_spending, 'number'); assert.equal(typeof a.card.visit, 'number'); assert.equal(a.card.level_id, a.level);
+  assert.deepEqual(Object.keys(a.available_coupon_type), ['G', 'B', 'W', 'T', 'P', 'R']);
+  assert.equal(a.available_coupon, Object.values(a.available_coupon_type).reduce((n, x) => n + x.count, 0));
+  assert.deepEqual(a.point.history, []);                            // ประวัติแต้มเฉพาะเมื่อส่ง point_history=true (แบบ LOGA)
+  assert.ok((await form('main/get_customer_info', { cuid: '12845', point_history: 'true', ...L })).point.history.length > 0);
   // รูปแบบ LOGA จริง: {"code":200,"msg":"ok","data":{"card":{"uid":...}}} · ตัวเลขเป็นข้อความ · เวลาเป็นวินาที
   const raw = await (await fetch(base + '/api/main/get_customer_info?cuid=12845&token=' + L.token + '&uuid=' + L.uuid)).json();
   assert.equal(raw.msg, 'ok'); assert.equal(raw.data.card.uid, '12845'); assert.equal(raw.data.card.status, 'A'); assert.equal(raw.data.card.mid, (await import('../src/routes/loga.js')).logaMid('humlai'));
@@ -1289,7 +1297,7 @@ t('LOGA: get_customer_info ด้วยเบอร์/เลขสมาชิ�
   assert.equal(c6285.code, 200); assert.equal(c6285.data.card.card_id, '6285'); assert.equal(c6285.data.card.mid, raw.data.card.mid);
   assert.equal(raw.uid, undefined);
   assert.ok('now' in a.point && 'expiring' in a.point);
-  assert.match(a.tel, /^\*\*\*-\*\*\*-\d{4}$/);
+  assert.match(a.user_info.tel, /^\+66\*\*\*\d{4}$/); assert.equal(a.user_info.tel_ctcode, '+66');   // เบอร์ปิดบางหลัก
   const b = await form('main/get_customer_info', { cuid: '12845', ...L });
   assert.equal(b.member_id, 'MB-0012845');
   assert.equal((await form('main/get_customer_info', { cuid: '0800000001', ...L })).code, 404);
@@ -1376,8 +1384,8 @@ t('LOGA: set_customer_profile ตั้งระดับขั้นต่ำ (
   const up = await form('main/set_customer_profile', { cuid: '0899999999', level: 'PLATINUM', mail: 'A@Example.com', gender: 'หญิง', birthday: '15/08/2533', ...L });
   assert.equal(up.code, 200, JSON.stringify(up));
   assert.equal(up.level_text, 'Platinum'); assert.equal(up.level_fixed, '3');
-  assert.equal(up.mail, 'a@example.com'); assert.equal(up.gender, 'female');
-  assert.deepEqual(up.birthday, { day: '15', month: '08', year: '1990' });
+  assert.equal(up.user_info.mail, 'a@example.com'); assert.equal(up.user_info.gender, 'female'); assert.equal(up.user_info.gender_abb, 'F');
+  assert.deepEqual(up.user_info.birthday, { month: '8', day: '15', year: '1990' });
   assert.equal((await call('GET', '/api/liff/me', undefined, asUser)).data.wallets.humlai.tier.name, 'PLATINUM');
   const adm = { 'x-dev-staff': 'admin' };
   const rows = (await call('GET', '/api/admin/members?brand=humlai&tier=PLATINUM&size=100', undefined, adm)).data.rows;
