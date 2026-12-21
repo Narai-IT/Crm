@@ -552,7 +552,7 @@ export default function (r) {
   r.get('/api/admin/members/:id/coupons/:cid/qr', async (req, _b, url, p) => {
     const s = await staffUser(req); requirePage(s, 'members');
     const brandId = url.searchParams.get('brand'); requireBrand(s, brandId);
-    const c = await one(`SELECT c.id, c.member_id, c.template_id, c.code, c.brand_id, c.status, c.expires_at, t.title, t.kind
+    const c = await one(`SELECT c.id, c.member_id, c.template_id, c.code, c.brand_id, c.status, c.expires_at, t.title, t.kind, t.pos_code
       FROM member_coupons c JOIN coupon_templates t ON t.id = c.template_id WHERE c.id = $1 AND c.member_id = $2`, [parseInt(p.cid, 10) || 0, p.id]);
     if (!c) throw notFound('ไม่พบคูปอง');
     if (c.brand_id && c.brand_id !== brandId) throw new HttpError(403, 'forbidden', 'คูปองนี้เป็นของแบรนด์อื่น');
