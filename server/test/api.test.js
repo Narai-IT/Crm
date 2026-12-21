@@ -1645,12 +1645,16 @@ t('LOGA: POS สแกน QR คูปอง → get_activity_detail (transactio
   const tpl = await mods.db.one("SELECT id FROM coupon_templates WHERE (brand_id = 'humlai' OR brand_id IS NULL) AND kind <> 'voucher' AND is_active ORDER BY id LIMIT 1");
   const give = await call('POST', '/api/admin/members/' + mid + '/coupons', { templateId: tpl.id }, adm);
   const qr = async () => (await call('GET', '/api/admin/members/' + mid + '/coupons/' + give.data.couponId + '/qr?brand=humlai', undefined, adm)).data.token;
+  // QR แบบ LOGA ใช้ได้ 3 นาที (พนักงานสแกนแล้วกดตรวจสอบทีหลัง)
+  const { readCouponQr } = await import('../src/util.js');
+  const tq = await qr();
+  assert.equal(readCouponQr(tq, Date.now() + 120e3).expired, false); assert.equal(readCouponQr(tq, Date.now() + 200e3).expired, true);
   // ยังไม่ตั้งรหัส POS → source_id = รหัสคูปอง
   const t1 = await qr();
   const a = await form('activities/get_activity_detail', { transaction_id: t1, card_id: '6285', ...L });
   assert.equal(a.code, 200, JSON.stringify(a));
   for (const k of ['fullname', 'create_by', 'remark', 'left', 'source_id']) assert.ok(k in a, k);
-  assert.equal(a.source_id, tpl.id); assert.equal(a.coupon_id, give.data.couponId); assert.equal(a.left, 0); assert.equal(a.fullname, 'สมชาย ใจดี');
+  assert.equal(a.source_id, tpl.id); assert.equal(a.coupon_id, give.data.couponId); assert.equal(a.left, 1); assert.equal(a.fullname, 'สมชาย ใจดี');
   const c = await mods.db.one('SELECT status, used_branch_id FROM member_coupons WHERE id = $1', [give.data.couponId]);
   assert.equal(c.status, 'used'); assert.equal(c.used_branch_id, 'HL01');
   // กดตรวจสอบซ้ำ (QR เดิม) ได้คำตอบเดิม · QR ใหม่ของคูปองที่ใช้แล้ว เปิดไม่ได้

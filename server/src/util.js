@@ -76,8 +76,11 @@ export function couponQrToken(couponId, at = Date.now()) {
 // QR คูปองแบบ LOGA: cp:<uid>:<nonce>.<หมดเวลา>.<ลายเซ็น>:<เลขบัตร>:<รหัสคูปองใน POS>:<รหัสคูปองของสมาชิก>
 // (LOGA: cp:CUID:UUID:CardID:coupon_id:FeedID) · ช่องที่ 5 = รหัสที่โปรโมชันใน POS ผูกไว้ (เช่น 528042) POS อ่านจาก QR ตรง ๆ
 // ลายเซ็นผูกกับรหัสคูปองของสมาชิก (ช่องสุดท้าย) เดียวกับ CQ. · ใช้ได้ครั้งเดียว
+// POS แบบ LOGA สแกนแล้วพนักงานกด "ตรวจสอบ" ทีหลัง (เห็นห่างกันเกือบ 1 นาที) → QR ใช้ได้ 3 นาที (ยังใช้ได้ครั้งเดียว · หน้าจอเปลี่ยน QR ทุก 30 วิ)
+export const COUPON_QR_LOGA_TTL = 180;
 export function couponQrLoga(c, cardId, at = Date.now()) {
-  const t = couponQrToken(c.id, at).token.split('.');                    // CQ . id . nonce . exp . sig
+  const nonce = crypto.randomBytes(6).toString('base64url'); const exp = Math.floor(at / 1000) + COUPON_QR_LOGA_TTL;
+  const t = ['CQ', c.id, nonce, exp.toString(36), hmac('cq:' + c.id + ':' + nonce + ':' + exp).slice(0, 12)];
   const uid = String(parseInt(String(c.member_id || '').replace(/\D/g, ''), 10) || 0);
   const pos = String(c.pos_code || c.template_id || 0).replace(/[^\w.-]/g, '');
   return { token: 'cp:' + uid + ':' + t[2] + '.' + t[3] + '.' + t[4] + ':' + (cardId || '0') + ':' + pos + ':' + c.id, expiresIn: 30 };

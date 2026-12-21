@@ -472,7 +472,8 @@ export default function (r) {
     const cq = readCouponQr(raw);
     if (!cq) throw bad('qr_invalid', 'QR คูปองไม่ถูกต้อง');
     if (cq.expired) throw new HttpError(410, 'qr_expired', 'QR คูปองหมดอายุ ให้เปิด QR ใหม่');
-    const out = (c) => ({ fullname: c.full_name || '', create_by: logaUid(c.member_id), remark: c.title, left: 0,
+    // left = สิทธิ์ของคูปองที่ใช้ได้ในครั้งนี้ (1) · ส่ง 0 แล้ว POS ขึ้น "ไม่มีคูปองนี้"
+    const out = (c) => ({ fullname: c.full_name || '', create_by: logaUid(c.member_id), remark: c.title, left: 1,
       source_id: /^\d+$/.test(c.pos_code || '') ? Number(c.pos_code) : c.pos_code || c.template_id,
       coupon_id: String(c.id), coupon_code: c.code, uid: logaUid(c.member_id), member_id: c.member_id, activity_id: 'C' + c.template_id });
     return tx(async (db) => {
