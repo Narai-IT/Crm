@@ -1571,9 +1571,25 @@ t('หลังบ้าน: QR บัตรสมาชิก → POS สแก
   const me = await call('GET', '/api/liff/me', undefined, asUser);
   const mid = me.data.member.id;
   const r = await call('GET', '/api/admin/members/' + mid + '/qr?open=1', undefined, { 'x-dev-staff': 'S002' });
-  assert.equal(r.status, 200, JSON.stringify(r.data)); assert.match(r.data.token, /^QR\./); assert.ok(r.data.expiresIn > 0 && r.data.expiresIn <= 60);
+  assert.equal(r.status, 200, JSON.stringify(r.data)); assert.match(r.data.token, /^c1:\d+:\d+:[\w-]{10}$/); assert.ok(r.data.expiresIn > 0 && r.data.expiresIn <= 60);
   const who = await call('POST', '/api/pos/members/resolve', { qrToken: r.data.token }, posHL01);
   assert.equal(who.status, 200); assert.equal(who.data.member.id, mid);
+  // QR แบบ LOGA: POS ที่เคยต่อ LOGA ตัดด้วย : แล้วเอาช่องที่ 2 เป็น cuid · หรือส่งทั้งข้อความมาก็ได้ · POS ของ CRM ส่งเป็น query ก็ได้
+  const uid = r.data.token.split(':')[1];
+  assert.equal('MB-' + uid.padStart(7, '0'), mid);
+  const L = globalThis.__loga;
+  const byUid = await form('main/get_customer_info', { cuid: uid, ...L });
+  assert.equal(byUid.code, 200, JSON.stringify(byUid)); assert.equal(byUid.member_id, mid); assert.equal(byUid.card.uid, uid);
+  assert.equal((await form('main/get_customer_info', { cuid: r.data.token, ...L })).member_id, mid);
+  assert.equal((await form('main/get_customer_info', { cuid: r.data.token.slice(0, -2) + 'zz', ...L })).code, 400);
+  assert.equal((await call('POST', '/api/pos/members/resolve', { query: r.data.token }, posHL01)).data.member.id, mid);
+  // QR แบบเดิม (QR.) ที่เปิดค้างไว้ก่อนอัปเดตยังใช้ได้ · ช่วงเวลาเก่าเกินไม่ได้
+  const { hmac } = await import('../src/util.js');
+  const w = Math.floor(Date.now() / 60000);
+  const legacy = 'QR.' + mid.slice(3) + '.' + w + '.' + hmac('qr:' + mid + ':' + w).slice(0, 10);
+  assert.equal((await call('POST', '/api/pos/members/resolve', { qrToken: legacy }, posHL01)).data.member.id, mid);
+  const old = 'c1:' + uid + ':' + (w - 5) + ':' + hmac('qr:' + mid + ':' + (w - 5)).slice(0, 10);
+  assert.equal((await call('POST', '/api/pos/members/resolve', { qrToken: old }, posHL01)).status, 410);
   const { one: dbOne } = await import('../src/db.js');
   assert.ok(await dbOne("SELECT 1 FROM audit_logs WHERE action = 'view_member_qr' AND entity_id = $1 AND actor_id = 'S002'", [mid]));
   assert.equal((await call('GET', '/api/admin/members/MB-9999999/qr', undefined, { 'x-dev-staff': 'S002' })).status, 404);

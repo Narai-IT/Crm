@@ -2,7 +2,7 @@
 import { q, one, tx } from '../db.js';
 import { bad, notFound, HttpError } from '../http.js';
 import { posTerminal } from '../auth.js';
-import { readQrToken, readCouponQr, maskPhone, signToken, verifyToken } from '../util.js';
+import { readQrToken, isMemberQr, readCouponQr, maskPhone, signToken, verifyToken } from '../util.js';
 import * as core from '../services/core.js';
 import { COUPON_SQL, couponView } from './liff.js';
 
@@ -32,7 +32,7 @@ export default function (r) {
       if (c.kind === 'voucher') throw bad('is_voucher', 'นี่คือ QR ของ Voucher · ใช้ตอนเลือกวิธีชำระเงิน → Voucher (ไม่ใช่คูปองส่วนลด)');
       m = await one("SELECT * FROM members WHERE id = $1 AND status = 'active'", [c.member_id]);
       scanned = String(c.id);
-    } else if (qv.startsWith('QR.')) {
+    } else if (isMemberQr(qv)) {
       const qr = readQrToken(qv);
       if (!qr) throw bad('qr_invalid', 'QR ไม่ถูกต้อง');
       if (qr.expired) throw new HttpError(410, 'qr_expired', 'QR หมดอายุ ให้ลูกค้าเปิดบัตรใหม่');

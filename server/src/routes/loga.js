@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import { q, one, tx } from '../db.js';
 import { HttpError, bad, notFound, forbidden, conflict } from '../http.js';
 import { posTerminal, terminalByKey } from '../auth.js';
-import { hashPassword, checkPassword, signToken, verifyToken, readQrToken, readCouponQr, maskPhone, calcPoints, sha256 } from '../util.js';
+import { hashPassword, checkPassword, signToken, verifyToken, readQrToken, isMemberQr, readCouponQr, maskPhone, calcPoints, sha256 } from '../util.js';
 import * as core from '../services/core.js';
 
 // ---------- รูปแบบคำตอบตาม LOGA จริง: {"code":200,"msg":"ok","data":{...}} (blog.loga.app/loga-api-integration-guidelines) ----------
@@ -93,12 +93,12 @@ async function checkCard(p, w) {
   if (b && b.id !== w.brandId) throw bad('card_mismatch', 'card_id ' + c + ' เป็นของแบรนด์อื่น ไม่ใช่ร้านที่เข้าสู่ระบบ');
 }
 
-// cuid / pcard_id = เลขสมาชิก (MB-0012845 หรือ 12845) · เบอร์โทร · QR บัตรสมาชิก (QR.)
+// cuid / pcard_id = เลขสมาชิก (MB-0012845 หรือ 12845) · เบอร์โทร · QR บัตรสมาชิกทั้งข้อความ (c1:… หรือแบบเดิม QR.…)
 async function findMember(p) {
   const v = str(p.cuid, 200) || str(p.pcard_id, 200) || str(p.uid, 200) || str(p.tel, 30);
   if (!v) throw bad('cuid_required', 'ใส่ cuid (เลขสมาชิก หรือเบอร์โทร)');
   let id = null;
-  if (v.startsWith('QR.')) {
+  if (isMemberQr(v)) {
     const qr = readQrToken(v);
     if (!qr) throw bad('qr_invalid', 'QR ไม่ถูกต้อง');
     if (qr.expired) throw new HttpError(410, 'qr_expired', 'QR หมดอายุ ให้ลูกค้าเปิดบัตรใหม่');
