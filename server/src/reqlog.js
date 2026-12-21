@@ -1,7 +1,7 @@
 // LOG คำขอที่ระบบภายนอกยิงเข้ามา (POS, ระบบที่เคยต่อ LOGA, endpoint ที่ไม่มี) → ตาราง api_request_logs + บรรทัดใน console
 // ไม่บันทึกกุญแจ/รหัสผ่าน (เก็บแค่ 4 ตัวท้าย) · เบอร์โทรเก็บแค่ 4 ตัวท้าย · ค่ายาว ๆ ตัดทิ้ง
 import { q } from './db.js';
-import { sha256 } from './util.js';
+import { sha256, verifyToken } from './util.js';
 
 const INTERNAL = /^\/api\/(admin|liff|dev|public|health|config)(\/|$)/;
 export const shouldLog = (path) => path === '/api' || (path.startsWith('/api/') && !INTERNAL.test(path));
@@ -40,6 +40,9 @@ export function logRequest(e) {
     params: maskParams(e.params), status: e.status, msg: e.msg ? String(e.msg).slice(0, 300) : null, ms: Date.now() - e.started,
     key_tail: key ? tail(key) : null, key_hash: key ? sha256(String(key)) : null
   };
+  // token จาก main/login (ไม่ใช่กุญแจ POS) → บันทึกชื่อบัญชีไว้ ให้หน้า LOG API บอกว่าเป็นบัญชีไหน แทน "กุญแจ (ไม่รู้จัก)"
+  const lt = key && key.includes('.') ? verifyToken(key) : null;
+  if (lt && lt.lg) { row.params._account = lt.lg; row.key_hash = null; }
   console.log(`[API] ${new Date().toISOString()} ${row.ip} ${row.method} ${row.path} → ${row.status}${row.msg ? ' ' + row.msg : ''} (${row.ms}ms)` +
     (row.key_tail ? ' key ' + row.key_tail : '') + ' ' + JSON.stringify(row.params));
   q(`INSERT INTO api_request_logs (ip, ua, method, path, params, status, msg, ms, key_tail, key_hash) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
