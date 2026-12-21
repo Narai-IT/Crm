@@ -47,10 +47,13 @@ export function verifyToken(tok) {
 
 // QR สมาชิก: เปลี่ยนทุก 60 วินาที รับช่วงเวลาก่อนหน้า 1 ช่วง (ลูกค้าเปิดค้างตอนเวลาเปลี่ยน)
 const WINDOW = 60;
+// QR บัตรสมาชิก: รูปแบบเดียวกับ LOGA c1:<uid>:<ช่วงเวลา>:<ลายเซ็น> · POS ที่เคยต่อ LOGA ตัดด้วย : แล้วเอาช่องที่ 2 (uid) ไปส่งเป็น cuid
+// POS ของ CRM ส่งทั้งข้อความมา → ตรวจช่วงเวลาและลายเซ็น (QR เปลี่ยนทุก 60 วิ ภาพที่ถ่ายเก็บไว้ใช้ไม่ได้)
 export function qrToken(memberId, at = Date.now()) {
   const w = Math.floor(at / 1000 / WINDOW);
   const sig = hmac('qr:' + memberId + ':' + w).slice(0, 10);
-  return { token: 'QR.' + memberId.replace('MB-', '') + '.' + w + '.' + sig, expiresIn: WINDOW - Math.floor((at / 1000) % WINDOW) };
+  const uid = String(parseInt(memberId.replace(/\D/g, ''), 10));
+  return { token: 'c1:' + uid + ':' + w + ':' + sig, expiresIn: WINDOW - Math.floor((at / 1000) % WINDOW) };
 }
 // รหัสยืนยัน 6 หลักที่แสดงในบัตรสมาชิก (LIFF) ใช้ยืนยันตัวตนที่หน้าลูกค้าสั่งเอง · เปลี่ยนทุก 60 วิ รับย้อนหลัง 2 ช่วง (พิมพ์ช้า/สลับแอป)
 export function memberPin(memberId, at = Date.now()) {
@@ -77,10 +80,13 @@ export function readCouponQr(token, at = Date.now()) {
   if (hmac('cq:' + m[1] + ':' + m[2] + ':' + exp).slice(0, 12) !== m[4]) return null;
   return { couponId: Number(m[1]), jti: m[1] + '.' + m[2], expired: exp < Math.floor(at / 1000) };
 }
+// รับทั้งแบบใหม่ c1:<uid>:<w>:<sig> และแบบเดิม QR.<7 หลัก>.<w>.<sig> (บัตรที่เปิดค้างไว้ก่อนอัปเดต)
+export const isMemberQr = (v) => /^(QR\.|c1:)/.test(String(v || '').trim());
 export function readQrToken(token, at = Date.now()) {
-  const m = /^QR\.(\d{7})\.(\d+)\.([\w-]{10})$/.exec(String(token || ''));
+  const t = String(token || '').trim();
+  const m = /^c1:(\d{1,7}):(\d+):([\w-]{10})$/.exec(t) || /^QR\.(\d{7})\.(\d+)\.([\w-]{10})$/.exec(t);
   if (!m) return null;
-  const memberId = 'MB-' + m[1]; const w = Number(m[2]);
+  const memberId = 'MB-' + m[1].padStart(7, '0'); const w = Number(m[2]);
   const now = Math.floor(at / 1000 / WINDOW);
   if (w !== now && w !== now - 1) return { memberId, expired: true };
   const sig = hmac('qr:' + memberId + ':' + w).slice(0, 10);
