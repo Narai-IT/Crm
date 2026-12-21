@@ -1210,7 +1210,7 @@ export default function (r) {
         t.id AS terminal_id, t.branch_id, a.id AS loga_user
       FROM api_request_logs l
       LEFT JOIN pos_terminals t ON t.api_key_hash = l.key_hash
-      LEFT JOIN loga_accounts a ON t.id IS NULL AND a.id = lower(l.params->>'user')
+      LEFT JOIN loga_accounts a ON t.id IS NULL AND a.id = lower(coalesce(l.params->>'_account', l.params->>'user'))
       ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY l.id DESC LIMIT 300`, args);
   });
   r.get('/api/admin/audit-logs', async (req) => {

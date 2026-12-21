@@ -22,6 +22,10 @@ const errBody = (code, msg, extra) => ({ code, msg, ...(extra ? { data: extra } 
 export const logaUid = (id) => (id ? String(parseInt(String(id).replace(/\D/g, ''), 10) || '') : '');
 // LOGA ส่งเวลาเป็นวินาที (unix) แบบข้อความ
 const unix = (d) => (d ? String(Math.floor(new Date(d).getTime() / 1000)) : null);
+// LOGA ส่งทุกช่องใน data.card เป็นตัวเลขในรูปข้อความ (card_id "195", mid "1312", expired "1591376399") · แอป POS แปลงเป็นตัวเลข
+// ถ้าเจอข้อความอย่าง "narai" จะแปลงไม่ได้และไม่แสดงข้อมูล → แปลงรหัสแบรนด์เป็นเลขคงที่ · บัตร CRM ไม่หมดอายุ จึงใส่ 1 ม.ค. 2100
+export const logaMid = (brandId) => String(10000 + (parseInt(sha256('loga-mid:' + brandId).slice(0, 8), 16) % 90000));
+const NO_EXPIRE = '4102444800';
 const POSITION = { manager: 'M', cashier: 'S' };
 
 const ENDPOINTS = ['main/login', 'main/get_customer_info', 'main/set_customer_profile', 'points/add_customer_point',
@@ -131,7 +135,7 @@ async function pointInfo(memberId, brandId, limit = 20) {
   return { wallet: w, point: { now: String(w.balance), expiring: exp.pts, expiring_date: next }, history };
 }
 
-async function customerOut(m, w, limit) {
+async function customerOut(m, w, limit, p = {}) {
   const { wallet, point, history } = await pointInfo(m.id, w.brandId, limit);
   const ident = await one('SELECT display_name, picture_url FROM member_line_identities WHERE member_id = $1 ORDER BY linked_at DESC LIMIT 1', [m.id]);
   const t = await one(`SELECT ${TS('created_at')} AS created, ${TS('updated_at')} AS updated,
@@ -142,8 +146,10 @@ async function customerOut(m, w, limit) {
   const level = String(LEVELS[tier]);
   return {
     // data.card = ข้อมูลบัตรสมาชิกแบบ LOGA (data.card.uid คือรหัสสมาชิกที่ POS ใช้ส่งกลับมาใน cuid)
-    card: { ss_id: w.brandId + ':' + uid, card_id: w.brandId, uid, pcard_id: null, pcard_no: null, created: unix(m.created_at), create_by: m.home_branch_id || '',
-      updated: unix(m.updated_at), expired: null, status: m.status === 'active' ? 'A' : 'D', mid: w.brandId, level, level_text: LEVEL_TEXT[tier], card_type: 'digital' },
+    // card_id = เลขบัตรที่ POS ส่งมา (ตั้งไว้ตอนใช้ LOGA เช่น 6285) เพื่อให้ POS เทียบแล้วตรง · ไม่ส่งมา = เลขประจำแบรนด์
+    card: { ss_id: uid, card_id: /^\d{1,12}$/.test(str(p.card_id, 20)) ? str(p.card_id, 20) : logaMid(w.brandId), uid, pcard_id: null, pcard_no: null,
+      created: unix(m.created_at), create_by: uid, updated: unix(m.updated_at || m.created_at), expired: NO_EXPIRE, status: m.status === 'active' ? 'A' : 'D',
+      mid: logaMid(w.brandId), level, level_text: LEVEL_TEXT[tier], card_type: 'digital' },
     uid, member_id: m.id, name: (ident && ident.display_name) || m.full_name, fname: fname || '', lname: rest.join(' '),
     tel: maskPhone(m.phone), mail: m.email || '', address: m.address || '', gender: m.gender || '',
     birthday: { day: t.bd || '', month: t.bm || '', year: t.by || '' },
@@ -249,14 +255,14 @@ export default function (r) {
     fails.delete(user);
     await q('UPDATE loga_accounts SET last_login_at = now() WHERE id = $1', [a.id]);
     return { token: signToken({ lg: a.id, ud: uuid || undefined, pv: passVer(a.pass_hash) }, null),
-      mid: a.brand_id, name: a.name, position: POSITION[a.position] || 'S', store_id: a.branch_id, store_name: a.branch_name };
+      mid: logaMid(a.brand_id), name: a.name, position: POSITION[a.position] || 'S', store_id: a.branch_id, store_name: a.branch_name };
   }, (b, out) => (out.code === LOGA_OK ? 'เข้าสู่ระบบ ' + out.data.store_id : out.msg));
 
   // ---------- 02 main/get_customer_info ----------
   api('main/get_customer_info', async (req, p) => {
     const w = await who(req, p); await checkCard(p, w);
     const m = await findMember(p);
-    return customerOut(m, w, Math.min(100, Math.max(0, parseInt(p.limit, 10) || 20)));
+    return customerOut(m, w, Math.min(100, Math.max(0, parseInt(p.limit, 10) || 20)), p);
   }, (b, out) => (out.code === LOGA_OK ? out.data.member_id : out.msg));
 
   // ---------- 03 main/set_customer_profile ----------
@@ -295,7 +301,7 @@ export default function (r) {
         [hasLevel ? 'ระดับขั้นต่ำ ' + (level || 'คิดตามแต้ม') : '', cols.length ? 'แก้ ' + cols.join(', ') : ''].filter(Boolean).join(' · '),
         before, { ...set, ...(hasLevel ? { level } : {}) });
     });
-    return customerOut(await one('SELECT * FROM members WHERE id = $1', [m.id]), w, 5);
+    return customerOut(await one('SELECT * FROM members WHERE id = $1', [m.id]), w, 5, p);
   }, (b, out) => (out.code === LOGA_OK ? out.data.member_id + ' → ' + out.data.level_text : out.msg));
 
   // ---------- 06 points/add_customer_point ----------

@@ -1260,7 +1260,7 @@ t('LOGA: สร้างบัญชีจากหลังบ้าน → mai
   assert.equal(fail.code, 401);
   const ok = await form('main/login', { user: 'pos1', pass: md5(made.data.password), uuid: 'dev-1' });
   assert.equal(ok.code, 200, JSON.stringify(ok));
-  assert.equal(ok.mid, 'humlai'); assert.equal(ok.store_id, 'HL01'); assert.equal(ok.position, 'M'); assert.equal(ok.name, 'เครื่องหน้าร้าน');
+  assert.match(ok.mid, /^\d+$/); assert.equal(ok.store_id, 'HL01'); assert.equal(ok.position, 'M'); assert.equal(ok.name, 'เครื่องหน้าร้าน');
   globalThis.__loga = { token: ok.token, uuid: 'dev-1' };
   // token ไม่หมดอายุแบบ LOGA (ยกเลิกได้ด้วยการปิดบัญชีหรือเปลี่ยนรหัสผ่าน)
   assert.equal(JSON.parse(Buffer.from(ok.token.split('.')[0], 'base64url').toString()).exp, undefined); assert.equal(ok.expires_in, undefined);
@@ -1279,9 +1279,14 @@ t('LOGA: get_customer_info ด้วยเบอร์/เลขสมาชิ�
   for (const k of ['uid', 'name', 'fname', 'lname', 'tel', 'mail', 'address', 'gender', 'birthday', 'social', 'level', 'level_text', 'credits', 'point', 'history', 'card']) assert.ok(k in a, k);
   // รูปแบบ LOGA จริง: {"code":200,"msg":"ok","data":{"card":{"uid":...}}} · ตัวเลขเป็นข้อความ · เวลาเป็นวินาที
   const raw = await (await fetch(base + '/api/main/get_customer_info?cuid=12845&token=' + L.token + '&uuid=' + L.uuid)).json();
-  assert.equal(raw.msg, 'ok'); assert.equal(raw.data.card.uid, '12845'); assert.equal(raw.data.card.status, 'A'); assert.equal(raw.data.card.mid, 'humlai');
+  assert.equal(raw.msg, 'ok'); assert.equal(raw.data.card.uid, '12845'); assert.equal(raw.data.card.status, 'A'); assert.equal(raw.data.card.mid, (await import('../src/routes/loga.js')).logaMid('humlai'));
   for (const k of ['ss_id', 'card_id', 'uid', 'created', 'create_by', 'updated', 'expired', 'status', 'mid', 'pcard_no']) assert.ok(k in raw.data.card, 'card.' + k);
   assert.match(raw.data.card.created, /^\d{10}$/); assert.equal(typeof raw.data.point.now, 'string'); assert.equal(typeof raw.data.level, 'string');
+  // ทุกช่องใน card ที่ LOGA เป็นตัวเลข ต้องเป็นตัวเลขในรูปข้อความ (แอป POS แปลงเป็นตัวเลข · "humlai" แปลงไม่ได้ = จอว่าง)
+  for (const k of ['ss_id', 'card_id', 'uid', 'created', 'create_by', 'updated', 'expired', 'mid', 'level']) assert.match(raw.data.card[k], /^\d+$/, 'card.' + k + '=' + raw.data.card[k]);
+  // card_id ที่ POS ตั้งไว้ตอนใช้ LOGA (เช่น 6285) ส่งกลับไปตามเดิม
+  const c6285 = await (await fetch(base + '/api/main/get_customer_info?card_id=6285&cuid=12845&token=' + L.token + '&uuid=' + L.uuid)).json();
+  assert.equal(c6285.code, 200); assert.equal(c6285.data.card.card_id, '6285'); assert.equal(c6285.data.card.mid, raw.data.card.mid);
   assert.equal(raw.uid, undefined);
   assert.ok('now' in a.point && 'expiring' in a.point);
   assert.match(a.tel, /^\*\*\*-\*\*\*-\d{4}$/);
@@ -1513,8 +1518,15 @@ t('LOG API: บันทึกคำขอจากระบบภายนอ�
   assert.equal(login.status, 401); assert.equal(login.params.pass, '***'); assert.equal(login.params.user, 'nobody');
   assert.equal(coupon.status, 404); assert.equal(coupon.params.token, '…9999');
   assert.ok(!JSON.stringify(rows).includes('secret-pass-123') && !JSON.stringify(rows).includes('pos-hl01-demo-key') && !JSON.stringify(rows).includes('abcdefgh9999'));
+  // token จาก main/login → หน้า LOG บอกชื่อบัญชี (ไม่ใช่ "กุญแจไม่รู้จัก") และไม่เก็บ token เต็ม
+  await mods.db.q('DELETE FROM api_request_logs');
+  const L = globalThis.__loga;
+  await form('main/get_customer_info', { cuid: '12845', ...L });
+  await new Promise((r) => setTimeout(r, 100));
+  const [byAcc] = (await call('GET', '/api/admin/api-logs', undefined, adm)).data;
+  assert.equal(byAcc.loga_user, 'pos1'); assert.equal(byAcc.params._account, 'pos1'); assert.ok(!JSON.stringify(byAcc).includes(L.token));
   const errs = await call('GET', '/api/admin/api-logs?errors=1&q=coupon', undefined, adm);
-  assert.equal(errs.data.length, 1);
+  assert.equal(errs.data.length, 0);
 });
 
 t('เมนูหลายราคา: POS ซิงก์ราคา (ปกติ/พิเศษ) · คูปองเลือกได้ว่านับเฉพาะราคาไหน · จับคู่จากชื่อราคา ตัวเลือกในบรรทัด หรือยอดราคา', async () => {
