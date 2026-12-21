@@ -435,6 +435,10 @@ export default function (r) {
   // กิจกรรม = ของรางวัลแลกแต้ม (R<id>) และคูปองที่แจกอยู่ (C<id>) ของแบรนด์ · activity_id ว่าง = รายการที่เปิดอยู่ทั้งหมด
   api('activities/get_activity_detail', async (req, p) => {
     const w = await who(req, p); await checkCard(p, w);
+    // แบบ LOGA: transaction_id = QR คูปองที่ POS สแกน (cp:… / CQ.…) → ตัดคูปอง · หรือเลขรายการแต้ม/เลขอ้างอิง → รายละเอียดรายการ
+    // ตอบ {fullname, create_by, remark, left, source_id} · source_id = รหัสโปรโมชันใน POS ที่ผูกกับคูปอง (ว่าง = รหัสคูปอง)
+    const txid = str(p.transaction_id, 300);
+    if (txid) return isCouponQr(txid) ? useCouponByQr(txid, w) : pointTxnDetail(txid, w);
     const aid = str(p.activity_id || p.id, 20).toUpperCase();
     const kind = aid ? (aid.startsWith('C') ? 'C' : 'R') : null;
     const num = aid ? parseInt(aid.replace(/\D/g, ''), 10) || 0 : null;
@@ -458,10 +462,48 @@ export default function (r) {
     ];
     if (aid) { if (!list.length) throw notFound('ไม่พบกิจกรรม ' + aid); return { activity: list[0] }; }
     return { total: list.length, activities: list };
-  }, (b, out) => (out.code !== LOGA_OK ? out.msg : out.data.activity ? out.data.activity.activity_id : (out.data.total ?? 0) + ' กิจกรรม'));
+  }, (b, out) => (out.code !== LOGA_OK ? out.msg : out.data.coupon_id ? 'ใช้คูปอง ' + out.data.coupon_code + ' · source_id ' + out.data.source_id : out.data.activity ? out.data.activity.activity_id : out.data.source_id ? 'รายการ ' + out.data.source_id : (out.data.total ?? 0) + ' กิจกรรม'));
 
   // ---------- 05 activities/check_ref_code ----------
   // ตรวจรหัสโดยไม่เปลี่ยนสถานะ: รหัสคูปอง (HL-XXXX) · Voucher (VC-XXXX-XXXX) · QR คูปอง (CQ.) · โค้ดโปรโมชัน · เลขอ้างอิง/เลขบิลที่บันทึกแต้มแล้ว
+  // สแกน QR คูปองที่ POS แบบ LOGA (get_activity_detail) = ใช้คูปองที่สาขานี้ทันที · QR ใช้ได้ครั้งเดียว
+  // กดตรวจสอบซ้ำภายใน 10 นาทีจากสาขาเดิม (QR เดิม) ได้คำตอบเดิม ไม่ error
+  async function useCouponByQr(raw, w) {
+    const cq = readCouponQr(raw);
+    if (!cq) throw bad('qr_invalid', 'QR คูปองไม่ถูกต้อง');
+    if (cq.expired) throw new HttpError(410, 'qr_expired', 'QR คูปองหมดอายุ ให้เปิด QR ใหม่');
+    const out = (c) => ({ fullname: c.full_name || '', create_by: logaUid(c.member_id), remark: c.title, left: 0,
+      source_id: /^\d+$/.test(c.pos_code || '') ? Number(c.pos_code) : c.pos_code || c.template_id,
+      coupon_id: String(c.id), coupon_code: c.code, uid: logaUid(c.member_id), member_id: c.member_id, activity_id: 'C' + c.template_id });
+    return tx(async (db) => {
+      const c = await db.one(`SELECT c.*, t.title, t.kind, t.pos_code, m.full_name FROM member_coupons c JOIN coupon_templates t ON t.id = c.template_id
+        LEFT JOIN members m ON m.id = c.member_id WHERE c.id = $1 FOR UPDATE OF c`, [cq.couponId]);
+      if (!c) throw notFound('ไม่พบคูปอง');
+      if (c.brand_id && c.brand_id !== w.brandId) throw bad('coupon_other_brand', 'คูปองนี้ใช้กับร้านนี้ไม่ได้');
+      if (c.kind === 'voucher') throw bad('is_voucher', 'นี่คือ Voucher ใช้แทนเงินตอนชำระ ไม่ใช่คูปองโปรโมชัน');
+      const once = await db.one('INSERT INTO coupon_qr_used (jti) VALUES ($1) ON CONFLICT DO NOTHING RETURNING jti', [cq.jti]);
+      if (!once) {
+        const again = c.status === 'used' && c.used_branch_id === w.branchId && c.used_at > new Date(Date.now() - 600e3);
+        if (again) return out(c);
+        throw conflict('qr_used', 'QR นี้ถูกสแกนไปแล้ว ให้เปิด QR คูปองใหม่');
+      }
+      if (c.status !== 'ready') throw conflict('coupon_used', c.status === 'used' ? 'คูปองนี้ใช้ไปแล้ว' : 'คูปองนี้ใช้ไม่ได้แล้ว');
+      if (c.expires_at < new Date()) throw conflict('coupon_expired', 'คูปองนี้หมดอายุแล้ว');
+      await db.q("UPDATE member_coupons SET status = 'used', used_at = now(), used_branch_id = $2, used_by = $3 WHERE id = $1", [c.id, w.branchId, w.actor]);
+      await core.audit(db, by(w), 'loga_use_coupon', { type: 'member', id: c.member_id }, c.title + ' · ' + c.code + ' · ' + w.branchId);
+      return out(c);
+    });
+  }
+  // รายละเอียดรายการแต้ม: เลขรายการ (transaction_id ที่ได้จาก add/use) หรือเลขอ้างอิงที่ส่งตอนให้/ตัดแต้มที่สาขานี้
+  async function pointTxnDetail(raw, w) {
+    const l = await one(`SELECT l.*, m.full_name FROM point_ledger l LEFT JOIN members m ON m.id = l.member_id
+      WHERE l.brand_id = $1 AND (${/^\d{1,12}$/.test(raw) ? 'l.id = $2::bigint OR ' : ''}(l.ref_type IN ('loga_add', 'loga_use') AND l.ref_id = $3)) ORDER BY l.id DESC LIMIT 1`,
+      [w.brandId, /^\d{1,12}$/.test(raw) ? raw : '0', w.branchId + ':' + raw]);
+    if (!l) throw notFound('ไม่พบรายการ ' + raw);
+    return { fullname: l.full_name || '', create_by: l.branch_id || '', remark: l.note || l.entry_type, left: l.balance_after, source_id: Number(l.id),
+      uid: logaUid(l.member_id), member_id: l.member_id, point: l.points, type: l.entry_type };
+  }
+
   api('activities/check_ref_code', async (req, p) => {
     const w = await who(req, p); await checkCard(p, w);
     const raw = str(p.ref_code || p.code || p.reference, 300);

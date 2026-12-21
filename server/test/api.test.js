@@ -1639,3 +1639,36 @@ t('หลังบ้าน: QR คูปองแบบ LOGA (cp:…) → จ�
   // แบรนด์อื่น / คูปองของคนอื่น ไม่ได้
   assert.equal((await call('GET', '/api/admin/members/MB-0000001/coupons/' + give.data.couponId + '/qr?brand=humlai', undefined, adm)).status, 404);
 });
+
+t('LOGA: POS สแกน QR คูปอง → get_activity_detail (transaction_id) ตัดคูปองที่สาขานี้ · source_id = รหัสโปรโมชันใน POS · กดซ้ำได้คำตอบเดิม · QR ใหม่ใช้ไม่ได้แล้ว', async () => {
+  const adm = { 'x-dev-staff': 'S002' }; const L = globalThis.__loga; const mid = 'MB-0012845';
+  const tpl = await mods.db.one("SELECT id FROM coupon_templates WHERE (brand_id = 'humlai' OR brand_id IS NULL) AND kind <> 'voucher' AND is_active ORDER BY id LIMIT 1");
+  const give = await call('POST', '/api/admin/members/' + mid + '/coupons', { templateId: tpl.id }, adm);
+  const qr = async () => (await call('GET', '/api/admin/members/' + mid + '/coupons/' + give.data.couponId + '/qr?brand=humlai', undefined, adm)).data.token;
+  // ยังไม่ตั้งรหัส POS → source_id = รหัสคูปอง
+  const t1 = await qr();
+  const a = await form('activities/get_activity_detail', { transaction_id: t1, card_id: '6285', ...L });
+  assert.equal(a.code, 200, JSON.stringify(a));
+  for (const k of ['fullname', 'create_by', 'remark', 'left', 'source_id']) assert.ok(k in a, k);
+  assert.equal(a.source_id, tpl.id); assert.equal(a.coupon_id, give.data.couponId); assert.equal(a.left, 0); assert.equal(a.fullname, 'สมชาย ใจดี');
+  const c = await mods.db.one('SELECT status, used_branch_id FROM member_coupons WHERE id = $1', [give.data.couponId]);
+  assert.equal(c.status, 'used'); assert.equal(c.used_branch_id, 'HL01');
+  // กดตรวจสอบซ้ำ (QR เดิม) ได้คำตอบเดิม · QR ใหม่ของคูปองที่ใช้แล้ว เปิดไม่ได้
+  assert.equal((await form('activities/get_activity_detail', { transaction_id: t1, ...L })).code, 200);
+  assert.equal((await call('GET', '/api/admin/members/' + mid + '/coupons/' + give.data.couponId + '/qr?brand=humlai', undefined, adm)).status, 400);
+  // ตั้งรหัสโปรโมชันใน POS ที่คูปอง → source_id ตามนั้น (ตัวเลข = ส่งเป็นตัวเลข)
+  await mods.db.q("UPDATE coupon_templates SET pos_code = '1' WHERE id = $1", [tpl.id]);
+  const give2 = await call('POST', '/api/admin/members/' + mid + '/coupons', { templateId: tpl.id }, adm);
+  const t2 = (await call('GET', '/api/admin/members/' + mid + '/coupons/' + give2.data.couponId + '/qr?brand=humlai', undefined, adm)).data.token;
+  assert.equal((await form('activities/get_activity_detail', { transaction_id: t2, ...L })).source_id, 1);
+  // ลายเซ็นผิด → 400 · ไม่ตัดคูปอง
+  const give3 = await call('POST', '/api/admin/members/' + mid + '/coupons', { templateId: tpl.id }, adm);
+  const t3 = (await call('GET', '/api/admin/members/' + mid + '/coupons/' + give3.data.couponId + '/qr?brand=humlai', undefined, adm)).data.token;
+  assert.equal((await form('activities/get_activity_detail', { transaction_id: t3.replace(/:(\d+):(\d+)$/, ':' + give2.data.couponId + ':$2'), ...L })).code, 400);
+  assert.equal((await mods.db.one('SELECT status FROM member_coupons WHERE id = $1', [give3.data.couponId])).status, 'ready');
+  // ไม่มี transaction_id = รายการกิจกรรมเหมือนเดิม · เลขรายการแต้ม → รายละเอียดรายการ
+  assert.ok((await form('activities/get_activity_detail', L)).total >= 1);
+  const led = await mods.db.one("SELECT id FROM point_ledger WHERE member_id = $1 AND brand_id = 'humlai' ORDER BY id DESC LIMIT 1", [mid]);
+  const d = await form('activities/get_activity_detail', { transaction_id: String(led.id), ...L });
+  assert.equal(d.code, 200); assert.equal(d.source_id, Number(led.id)); assert.equal(typeof d.left, 'number');
+});

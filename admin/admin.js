@@ -543,6 +543,7 @@
       '<fieldset class="field" data-show="aud"><legend>ส่งให้ระดับ</legend><div class="row-in">' + TIER_KEYS.map((k) => '<label class="check tierc"><input type="checkbox" name="tiers" value="' + k + '"' + (!x.audience_tiers || !x.audience_tiers.length || x.audience_tiers.includes(k) ? ' checked' : '') + '>' + TIER_NAME[k] + '</label>').join('') + '</div>' +
         '<div class="row-in"><span>และ</span><select id="c-fol" name="followersOnly" aria-label="เงื่อนไขเพื่อน OA"><option value="">สมาชิกทุกคน</option><option value="1"' + (x.followers_only ? ' selected' : '') + '>เฉพาะคนที่ยังเป็นเพื่อนกับ OA</option></select></div></fieldset>' +
       '<div class="field"><label for="c-title">ชื่อคูปอง</label><input id="c-title" name="title" maxlength="60" required value="' + esc(x.title) + '" data-autofocus></div>' +
+      '<div class="field"><label for="c-pos">รหัสโปรโมชันใน POS (ไม่บังคับ)</label><input id="c-pos" name="posCode" maxlength="30" value="' + esc(x.pos_code || '') + '" placeholder="เช่น 1"><span class="hint">POS แบบ LOGA (pos999) สแกน QR คูปองแล้วเพิ่มโปรโมชันรหัสนี้เข้าบิล · ว่าง = ใช้รหัสคูปอง ' + (id ? esc(id) : '(ได้หลังบันทึก)') + '</span></div>' +
       '<div class="field"><label for="c-desc">รายละเอียด</label><textarea id="c-desc" name="description" maxlength="1000" placeholder="เช่น ใช้ได้กับเมนูข้าวมันไก่ทุกจาน ไม่ร่วมกับโปรโมชั่นอื่น">' + esc(x.description) + '</textarea></div>' +
       '<div class="field"><span class="lbl">รูปคูปอง</span><div class="upl"><div class="upl-img" id="c-img">' + (S.edit.imageUrl ? '<img alt="" src="' + esc(S.edit.imageUrl) + '">' : '<span>ยังไม่มีรูป</span>') + '</div>' +
         '<div class="upl-side"><label class="btn ghost sm" for="c-file">เลือกรูป</label><input id="c-file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" class="sr">' + (S.edit.imageUrl ? '<button type="button" class="btn ghost sm" data-a="dropImage">ลบรูป</button>' : '') +
@@ -577,7 +578,7 @@
     const v = (n) => { const x = el.elements[n]; return x ? (x.type === 'checkbox' ? x.checked : x.value.trim()) : ''; };
     let mask = 0; for (let i = 0; i < 7; i++) if (v('d' + i)) mask |= 1 << i;
     const vch = v('kind') === 'voucher';
-    return { brand: S.brand, kind: v('kind'), title: v('title'), description: v('description'), imageId: S.edit.imageId || null, type: vch ? 'baht' : v('type'), value: v('value'), maxDiscount: v('maxDiscount'),
+    return { brand: S.brand, kind: v('kind'), title: v('title'), posCode: v('posCode'), description: v('description'), imageId: S.edit.imageId || null, type: vch ? 'baht' : v('type'), value: v('value'), maxDiscount: v('maxDiscount'),
       min: vch ? 0 : v('min'), code: v('code'), validity: v('validity'), validFrom: v('validFrom'), validTo: v('validTo'), days: v('days'), issueFrom: v('issueFrom'), issueTo: v('issueTo'),
       tiers: [...el.querySelectorAll('input[name="tiers"]:checked')].map((x) => x.value), followersOnly: v('followersOnly') === '1', useDays: mask,
       autoSend: v('kind') === 'gift' && v('autoSend') === '1', schedKind: v('schedKind'), schedDay: v('schedKind') === 'weekly' ? v('schedDayW') : v('schedDayM'), schedDate: v('schedDate'), schedTime: v('schedTime'),
