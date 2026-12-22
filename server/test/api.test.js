@@ -1683,3 +1683,19 @@ t('LOGA: POS สแกน QR คูปอง → get_activity_detail (transactio
   const d = await form('activities/get_activity_detail', { transaction_id: String(led.id), ...L });
   assert.equal(d.code, 200); assert.equal(d.source_id, String(led.id)); assert.equal(typeof d.balance, 'number');
 });
+
+t('หลังบ้าน: สมาชิกที่ยังไม่มีรายการแต้ม (เช่น ย้ายจาก LOGA แบบ 0 แต้ม) เปิดดูและเปิด QR ได้ · แบรนด์อื่นดูไม่ได้', async () => {
+  const { memberIdOf } = await import('../src/util.js');
+  const id = memberIdOf((await mods.db.one("SELECT nextval('member_no') AS n")).n);
+  await mods.db.q(`INSERT INTO members (id, full_name, phone, joined_brand_id, privacy_accepted_at, privacy_version) VALUES ($1, 'ย้ายมา ศูนย์แต้ม', '0899990001', 'narai', now(), 'loga-import')`, [id]);
+  await mods.db.q("INSERT INTO member_brand_links (member_id, brand_id) VALUES ($1, 'narai')", [id]);
+  assert.equal((await mods.db.one('SELECT count(*)::int AS n FROM point_ledger WHERE member_id = $1', [id])).n, 0);
+  const grp = { 'x-dev-staff': 'S002' }; const hl = { 'x-dev-staff': 'S003' };
+  const d = await call('GET', '/api/admin/members/' + id + '?brand=narai', undefined, grp);
+  assert.equal(d.status, 200, JSON.stringify(d.data)); assert.equal(d.data.member.id, id);
+  assert.equal((await call('GET', '/api/admin/members/' + id + '/qr', undefined, grp)).status, 200);
+  // พนักงานแบรนด์หำไหลอย่างเดียว ดูสมาชิกที่อยู่แค่ข้าน้อยขอชาบูไม่ได้ · ผูกกับหำไหลแล้วดูได้
+  assert.equal((await call('GET', '/api/admin/members/' + id, undefined, hl)).status, 403);
+  await mods.db.q("INSERT INTO member_brand_links (member_id, brand_id) VALUES ($1, 'humlai')", [id]);
+  assert.equal((await call('GET', '/api/admin/members/' + id + '?brand=humlai', undefined, hl)).status, 200);
+});
