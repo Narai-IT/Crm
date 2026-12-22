@@ -14,6 +14,14 @@ import { itemLabel } from '../services/cart.js';
 import { logaPassHash } from './loga.js';
 
 const actor = (s) => ({ type: 'staff', id: s.id, name: s.name });
+// สมาชิกอยู่ในแบรนด์ที่พนักงานดูแลไหม: ผูกกับแบรนด์ (member_brand_links) · สมัครที่แบรนด์นั้น · หรือเคยมีรายการแต้ม
+// (เดิมดูแค่รายการแต้ม → สมาชิกที่ย้ายมาจาก LOGA แบบ 0 แต้ม หรือยังไม่เคยได้แต้ม เปิดดูไม่ได้)
+async function requireMemberScope(s, memberId) {
+  const ok = await one(`SELECT 1 WHERE EXISTS (SELECT 1 FROM member_brand_links WHERE member_id = $1 AND brand_id = ANY($2))
+    OR EXISTS (SELECT 1 FROM members WHERE id = $1 AND joined_brand_id = ANY($2))
+    OR EXISTS (SELECT 1 FROM point_ledger WHERE member_id = $1 AND brand_id = ANY($2))`, [memberId, s.brands]);
+  if (!ok) throw new HttpError(403, 'forbidden', 'สมาชิกนี้ไม่อยู่ในแบรนด์ที่คุณดูแล');
+}
 const RM_COLS = 'id, brand_id, layout, actions, chat_bar, width, height, octet_length(data)::int AS size, is_active, created_by, created_at, installed_at';
 const rmBusy = new Set();                                  // กันกดติดตั้งซ้อนกันในแบรนด์เดียว
 // ติดตั้งเมนูให้ OA แล้วบันทึกว่าเมนูไหนใช้อยู่ · LINE ทำก่อน ถ้า LINE ไม่รับ ฐานข้อมูลไม่เปลี่ยน
@@ -523,8 +531,7 @@ export default function (r) {
     const brand = url.searchParams.get('brand'); if (brand) requireBrand(s, brand);
     const m = await one('SELECT * FROM members WHERE id = $1', [p.id]);
     if (!m) throw notFound('ไม่พบสมาชิก');
-    const inScope = await one('SELECT 1 FROM point_ledger WHERE member_id = $1 AND brand_id = ANY($2) LIMIT 1', [m.id, s.brands]);
-    if (!inScope) throw new HttpError(403, 'forbidden', 'สมาชิกนี้ไม่อยู่ในแบรนด์ที่คุณดูแล');
+    await requireMemberScope(s, m.id);
     return {
       member: { ...m, phone: s.fullPii ? m.phone : maskPhone(m.phone) },
       wallets: await core.walletsOf({ q, one }, m.id),
@@ -542,7 +549,7 @@ export default function (r) {
     const s = await staffUser(req); requirePage(s, 'members');
     const m = await one("SELECT id, full_name, phone, status FROM members WHERE id = $1", [p.id]);
     if (!m) throw notFound('ไม่พบสมาชิก');
-    if (!(await one('SELECT 1 FROM point_ledger WHERE member_id = $1 AND brand_id = ANY($2) LIMIT 1', [m.id, s.brands]))) throw new HttpError(403, 'forbidden', 'สมาชิกนี้ไม่อยู่ในแบรนด์ที่คุณดูแล');
+    await requireMemberScope(s, m.id);
     if (m.status !== 'active') throw bad('member_inactive', 'สมาชิกนี้ถูกปิดใช้งาน');
     if (url.searchParams.get('open') === '1') await core.audit({ q }, actor(s), 'view_member_qr', { type: 'member', id: m.id }, m.full_name);
     return { memberId: m.id, ...qrToken(m.id) };
